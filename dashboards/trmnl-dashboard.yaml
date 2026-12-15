@@ -1,0 +1,19 @@
+# Dedicated TRMNL dashboard (raw configuration editor).
+# Settings > Dashboards > Add dashboard > New dashboard from scratch
+#   title: TRMNL, URL: dashboard-trmnl, "Show in sidebar" off.
+# Open it > pencil > ⋮ > Raw configuration editor > paste.
+# TRMNL HA capture path: /dashboard-trmnl/todo
+views:
+  - title: Todo
+    path: todo
+    type: panel            # single card, full width, no view padding
+    cards:
+      - type: custom:trmnl-todoist-card
+        entity: sensor.todoist_due
+        max_items: 10      # or an entity, e.g. input_number.trmnl_todo_limit
+        # title: Todo
+        # show_header: true
+        # order: overdue_first   # overdue_first | today_first
+        # overdue_sort: oldest   # oldest | newest
+        # font_size: 20          # px; 20 fits ~11 rows on 800x480
+        # strip_emoji: true

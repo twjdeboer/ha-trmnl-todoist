@@ -1,0 +1,138 @@
+# ---------------------------------------------------------------------------
+# Todoist: tasks due today + overdue, across all projects -> sensor.todoist_due
+# v1.1: "due" = earliest of the task's date and its deadline.
+#
+# Install (HAOS):
+#   1. configuration.yaml (once):
+#        homeassistant:
+#          packages: !include_dir_named packages
+#        recorder:
+#          exclude:
+#            entities:
+#              - sensor.todoist_due
+#   2. secrets.yaml (same folder as configuration.yaml); keep the word Bearer:
+#        todoist_api_bearer: "Bearer <your Todoist API token>"
+#      Todoist > Settings > Integrations > Developer > API token
+#      (the same token the Todoist integration uses).
+#   3. Save this file as /config/packages/todoist_due.yaml
+#   4. Developer tools > YAML > Check configuration, then restart.
+#
+# Data sources:
+#   - Todoist integration (todo.* entities): tasks, project names, dates.
+#     todo.get_items reads the integration's cache; no extra API calls.
+#   - Todoist API v1 (rest_command, 1 call / 5 min): deadlines, which the
+#     integration does not expose. Matched to tasks by task id.
+#     If that call fails, the sensor keeps working on dates only and sets
+#     deadlines_ok: false.
+#
+# Sensor:
+#   state       total due today + overdue
+#   attributes  overdue_count, today_count, deadlines_ok,
+#               overdue / today: [{summary, project, time, days, dl_days}]  (max 50 each)
+#                 days     days since the effective due day (earliest of date/deadline)
+#                 time     due time, only when the date (not the deadline) is that day
+#                 dl_days  days since the deadline if it is today or past, else null
+#               overdue: oldest first; today: timed (by time), then deadlines, then all-day
+# ---------------------------------------------------------------------------
+rest_command:
+  todoist_deadlines_due:
+    # Open tasks whose deadline is today or earlier. lang=en pins the filter
+    # keywords to English whatever your Todoist app language is.
+    url: "https://api.todoist.com/api/v1/tasks/filter?query=deadline before: tomorrow&lang=en&limit=200"
+    method: get
+    headers:
+      authorization: !secret todoist_api_bearer
+      accept: application/json
+    timeout: 15
+    verify_ssl: true
+
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/5"
+    actions:
+      - action: todo.get_items
+        target:
+          entity_id: >-
+            {{ integration_entities('todoist') | select('match', 'todo[.]') | list }}
+        data:
+          status: needs_action
+        response_variable: resp
+        continue_on_error: true
+      - action: rest_command.todoist_deadlines_due
+        response_variable: dl_resp
+        continue_on_error: true
+      - variables:
+          todoist_due: |-
+            {%- set today = now().date() -%}
+            {%- set ns = namespace(overdue=[], today=[], lists=0, pairs=[]) -%}
+            {%- set dl_ok = dl_resp is defined and dl_resp.status == 200 and dl_resp.content is mapping -%}
+            {%- if dl_ok -%}
+              {%- for t in dl_resp.content.get('results', []) if t.get('deadline') -%}
+                {%- set ns.pairs = ns.pairs + [(t['id'], t['deadline']['date'])] -%}
+              {%- endfor -%}
+            {%- endif -%}
+            {%- set deadlines = dict(ns.pairs) -%}
+            {%- for eid, res in (resp | default({}, true)).items() -%}
+              {%- set ns.lists = ns.lists + 1 -%}
+              {%- set project = state_attr(eid, 'friendly_name') or eid -%}
+              {%- for i in res['items'] -%}
+                {%- set due_day = none -%}
+                {%- set hm = '' -%}
+                {%- if i.get('due') -%}
+                  {%- set d = i['due'] | string -%}
+                  {%- if 'T' in d -%}
+                    {%- set dt = as_datetime(d) -%}
+                    {%- if dt.tzinfo is not none -%}{%- set dt = as_local(dt) -%}{%- endif -%}
+                    {%- set due_day = dt.date() -%}
+                    {%- set hm = dt.strftime('%H:%M') -%}
+                  {%- else -%}
+                    {%- set due_day = strptime(d[:10], '%Y-%m-%d').date() -%}
+                  {%- endif -%}
+                {%- endif -%}
+                {%- set dlv = deadlines.get(i.get('uid')) -%}
+                {%- set dl_day = strptime(dlv[:10], '%Y-%m-%d').date() if dlv else none -%}
+                {%- set dates = [due_day, dl_day] | reject('none') | list -%}
+                {%- if dates -%}
+                  {%- set eff = dates | min -%}
+                  {%- set age = (today - eff).days -%}
+                  {%- set t = {
+                        'summary': i['summary'],
+                        'project': project,
+                        'time': hm if due_day == eff else '',
+                        'days': age,
+                        'dl_days': (today - dl_day).days if dl_day is not none and dl_day <= today else none
+                      } -%}
+                  {%- if age > 0 -%}
+                    {%- set ns.overdue = ns.overdue + [t] -%}
+                  {%- elif age == 0 -%}
+                    {%- set ns.today = ns.today + [t] -%}
+                  {%- endif -%}
+                {%- endif -%}
+              {%- endfor -%}
+            {%- endfor -%}
+            {%- set untimed = ns.today | rejectattr('time') | list -%}
+            {{ {
+              'ok': ns.lists > 0,
+              'dl_ok': dl_ok,
+              'overdue': ns.overdue | sort(attribute='time') | sort(attribute='days', reverse=true) | list,
+              'today': (ns.today | selectattr('time') | sort(attribute='time') | list)
+                       + (untimed | selectattr('dl_days', 'number') | list)
+                       + (untimed | rejectattr('dl_days', 'number') | list)
+            } }}
+    sensor:
+      - name: Todoist due
+        unique_id: todoist_due_today_overdue
+        icon: mdi:calendar-alert
+        availability: "{{ todoist_due.ok }}"
+        state: "{{ todoist_due.overdue | count + todoist_due.today | count }}"
+        attributes:
+          overdue_count: "{{ todoist_due.overdue | count }}"
+          today_count: "{{ todoist_due.today | count }}"
+          deadlines_ok: "{{ todoist_due.dl_ok }}"
+          overdue: "{{ todoist_due.overdue[:50] }}"
+          today: "{{ todoist_due.today[:50] }}"

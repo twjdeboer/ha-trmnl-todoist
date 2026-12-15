@@ -1,0 +1,13 @@
+# Never commit real secrets
+secrets.yaml
+
+# Render test output
+tests/render/out/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store

@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>trmnl-todoist-card render harness</title>
+<style>html, body { margin: 0; background: #fff; width: 800px; height: 480px; overflow: hidden; }</style>
+<script src="../../www/trmnl-todoist-card.js"></script>
+</head>
+<body>
+<script>
+// Mock sensor.todoist_due with sample data. Query string:
+//   ?s=full|dloff|empty|unavail   scenario
+//   &cfg=<url-encoded JSON card config>
+const P = {
+  home: "🏠 Home", admin: "🧾 Admin", car: "🚗 Car", work: "💼 Work", garden: "🌱 Garden",
+  errands: "🛒 Errands", tax: "🏛️ Tax Office Correspondence and Filings", inbox: "Inbox",
+};
+const overdue = [
+  { summary: "Replace sealant around bathroom window", project: P.home, time: "", days: 23, dl_days: null },
+  { summary: "File [Q3 receipts](https://example.com) in Paperless", project: P.admin, time: "", days: 9, dl_days: null },
+  { summary: "Book winter tyre swap", project: P.car, time: "", days: 4, dl_days: 0 },
+  { summary: "Send **quote** to client — enclosure redesign", project: P.work, time: "", days: 2, dl_days: 2 },
+  { summary: "Pair the new temperature sensor 🌡️", project: P.home, time: "20:00", days: 1, dl_days: null },
+];
+const today = [
+  { summary: "Call garage about inspection", project: P.car, time: "09:30", days: 0, dl_days: null },
+  { summary: "Standup", project: P.work, time: "10:00", days: 0, dl_days: null },
+  { summary: "Submit VAT return Q4", project: P.tax, time: "", days: 0, dl_days: 0 },
+  { summary: "Cover the raised beds", project: P.garden, time: "", days: 0, dl_days: null },
+  { summary: "Take out paper recycling", project: P.home, time: "", days: 0, dl_days: null },
+  { summary: "Process inbox", project: P.inbox, time: "", days: 0, dl_days: null },
+];
+const params = new URLSearchParams(location.search);
+const scenario = params.get("s") || "full";
+let state = "13";
+let attrs = { overdue, today, overdue_count: 7, today_count: today.length, deadlines_ok: true };
+if (scenario === "dloff") {
+  attrs = {
+    ...attrs,
+    deadlines_ok: false,
+    overdue: overdue.map((t) => ({ ...t, dl_days: null })),
+    today: today.map((t) => ({ ...t, dl_days: null })),
+  };
+}
+if (scenario === "empty") { state = "0"; attrs = { overdue: [], today: [], overdue_count: 0, today_count: 0, deadlines_ok: true }; }
+if (scenario === "unavail") { state = "unavailable"; attrs = {}; }
+
+const hass = { states: {
+  "sensor.todoist_due": { state, attributes: attrs },
+  "input_number.trmnl_todo_limit": { state: "8.0", attributes: {} },
+} };
+const card = document.createElement("trmnl-todoist-card");
+card.setConfig(JSON.parse(params.get("cfg") || '{"entity":"sensor.todoist_due","max_items":10}'));
+document.body.append(card);
+card.hass = hass;
+</script>
+</body>
+</html>

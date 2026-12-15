@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.1.0 — 2026-12-15
+
+- Due day is now the earlier of a task's date and its deadline; tasks with only a deadline are included.
+- Deadlines fetched from the Todoist API v1 (`rest_command.todoist_deadlines_due`), matched to the integration's tasks by task ID. Falls back to dates only if the call fails (`deadlines_ok: false`).
+- Card: white-on-black chip when a deadline is today (`DL`) or past (`2d`); `DL offline` in the header when deadlines are unavailable.
+- Sensor updates every 5 minutes instead of every minute.
+
+## 1.0.0 — 2026-12-15
+
+- `sensor.todoist_due`: tasks due today or overdue across all Todoist projects, from the Todoist integration's to-do entities.
+- `custom:trmnl-todoist-card`: 1-bit layout for TRMNL OG (800×480), configurable row count, section order and overdue sort.
