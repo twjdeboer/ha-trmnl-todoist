@@ -12,6 +12,7 @@ Home Assistant dashboard card that shows every Todoist task due today or overdue
 - Overdue and today are distinguishable without colour or grey: inverted vs outlined section bars, filled vs hollow markers.
 - Configurable number of rows (fixed, or from an `input_number`), `+N more` when truncated.
 - Pure black and white, whole-pixel borders, emoji stripped, Todoist markdown flattened.
+- A compact mini card for a quarter or a column of the screen, next to other information.
 - No custom components or frontend dependencies: one template package, one card file (installable with HACS).
 
 ## How it works
@@ -114,6 +115,44 @@ max_items: 10
 | `DL offline` in header | Deadlines could not be fetched; dates only |
 | `+3 more` | Tasks beyond `max_items` |
 
+## Mini card
+
+![Mini card, 1-bit render at 400×240](https://raw.githubusercontent.com/twjdeboer/ha-trmnl-todoist/main/docs/preview-mini-1bit.png)
+
+A compact list for part of a TRMNL screen, next to other cards: a quadrant (400×240), a column of a three-column layout, or any other slot. It shows the title and task names only: no sections, dates or projects. Same file and sensor as the full card; no extra install.
+
+```yaml
+type: custom:trmnl-todoist-mini-card
+entity: sensor.todoist_due
+```
+
+It fills the height of its slot and fits as many rows as that height allows, re-fitting when the slot changes. Narrower slots keep the same rows and cut long names shorter. When there are more tasks than rows, the last row shows how many are left and the start of their names, as many as fit.
+
+| Slot | Rows at `font_size: 16` |
+| --- | --- |
+| 400×240 (quadrant) | 9 |
+| 266×240 (third column, half height) | 9 |
+| 266×480 (third column, full height) | 20 |
+
+The slot needs a height for this: a sections view with a set card height, a grid card, or a layout card. In a slot with no height (a masonry view, a vertical stack) the card is 240px high; set `height` to change that.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity` | *required* | The sensor from `packages/todoist_due.yaml`. |
+| `title` | `Todo` | Header text. |
+| `show_count` | `true` | Total due today plus overdue, right of the title. |
+| `height` | `auto` | `auto` fills the slot (240px if the slot has no height), or a fixed height in px. |
+| `font_size` | `16` | Base size in px. Rows follow from it: smaller text fits more rows. |
+| `order` | `overdue_first` | `overdue_first` or `today_first`. |
+| `overdue_sort` | `oldest` | `oldest` (Todoist's order) or `newest`. |
+| `strip_emoji` | `true` | Emoji dither to noise on 1-bit panels. |
+
+| Element | Meaning |
+| --- | --- |
+| Filled ■ / hollow □ | Overdue / due today |
+| Small ◆ after the name | Deadline today or passed |
+| `+5` and short names | Tasks that didn't fit, in the same order |
+
 ## Sensor
 
 `sensor.todoist_due`: state is the total due today plus overdue; unavailable when no Todoist to-do lists respond.
@@ -152,7 +191,7 @@ python3 tests/test_sensor_template.py  # or: pytest tests/
 
 pip install playwright pillow && playwright install chromium
 python3 tests/render/render.py         # renders scenarios to tests/render/out/
-python3 tests/render/render.py --docs  # also refreshes docs/preview-1bit.png
+python3 tests/render/render.py --docs  # also refreshes docs/preview-*.png
 ```
 
 The template tests render the sensor template in a Jinja sandbox with stand-ins for Home Assistant's helpers (`now`, `as_datetime`, `as_local`, `strptime`, `state_attr`). They catch logic and syntax regressions but don't replace a check on a live Home Assistant.

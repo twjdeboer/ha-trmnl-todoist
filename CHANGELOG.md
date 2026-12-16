@@ -4,6 +4,7 @@
 
 - Installable as a HACS custom repository (type Dashboard): `hacs.json`, card moved from `www/` to `dist/trmnl-todoist-card.js`.
 - GitHub Actions workflow with HACS validation and the template tests.
+- New `custom:trmnl-todoist-mini-card`: compact list for a quadrant or column of the screen. Task names only, fills the height of its slot, and ends with a summary row when there are more tasks than rows.
 
 ## 1.1.0 — 2026-12-15
 
