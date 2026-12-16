@@ -19,6 +19,7 @@
  * overdue_sort: oldest              # oldest | newest (within each priority)
  * font_size: 20                     # px; base size, everything scales from it
  * strip_emoji: true                 # emoji dither to noise on 1-bit panels
+ * empty_text: All caught up         # shown when nothing is due
  */
 const CARD_TAG = "trmnl-todoist-card";
 const LIMIT_MAX = 50;
@@ -119,6 +120,7 @@ class TrmnlTodoistCard extends HTMLElement {
     this._config = {
       title: "Todo",
       show_header: true,
+      empty_text: "All caught up",
       order: "overdue_first",
       overdue_sort: "oldest",
       font_size: 20,
@@ -198,7 +200,7 @@ class TrmnlTodoistCard extends HTMLElement {
       return;
     }
     if (nOver + nToday === 0) {
-      wrap.append(el("div", "msg", "Nothing due today"));
+      wrap.append(el("div", "msg", c.empty_text));
       return;
     }
 
@@ -277,6 +279,7 @@ if (!window.customCards.some((x) => x.type === CARD_TAG)) {
  * order: overdue_first              # overdue_first | today_first
  * overdue_sort: oldest              # oldest | newest (within each priority)
  * strip_emoji: true
+ * empty_text: All caught up         # shown when nothing is due
  */
 const MINI_TAG = "trmnl-todoist-mini-card";
 
@@ -349,6 +352,7 @@ class TrmnlTodoistMiniCard extends HTMLElement {
     this._config = {
       title: "Todo",
       show_count: true,
+      empty_text: "All caught up",
       height: "auto",
       font_size: 16,
       order: "overdue_first",
@@ -442,7 +446,7 @@ class TrmnlTodoistMiniCard extends HTMLElement {
       return;
     }
     if (total === 0) {
-      wrap.append(el("div", "msg", "Nothing due"));
+      wrap.append(el("div", "msg", c.empty_text));
       return;
     }
 
