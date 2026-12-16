@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-16
+
+- Installable as a HACS custom repository (type Dashboard): `hacs.json`, card moved from `www/` to `dist/trmnl-todoist-card.js`.
+- GitHub Actions workflow with HACS validation and the template tests.
+- Tasks sorted by Todoist priority first (p1 at the top), then by date. The sensor's API call (renamed `rest_command.todoist_tasks_due`) now fetches priorities and deadlines for every task due today or overdue; each task gets a `priority` attribute (1–4, as in the app). Restart Home Assistant after updating the package.
+- New `custom:trmnl-todoist-mini-card`: compact list for a quadrant or column of the screen. Task names only, fills the height of its slot, and ends with a summary row when there are more tasks than rows.
+
 ## 1.1.0 — 2026-12-15
 
 - Due day is now the earlier of a task's date and its deadline; tasks with only a deadline are included.
