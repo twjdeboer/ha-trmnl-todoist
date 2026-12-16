@@ -50,7 +50,7 @@ Or by hand: HACS → ⋮ → Custom repositories → repository `https://github.
 
 1. Copy `dist/trmnl-todoist-card.js` → `www/trmnl-todoist-card.js`.
 2. Settings → Dashboards → ⋮ → Resources → Add resource
-   - URL: `/local/trmnl-todoist-card.js?v=1.1.0` (change `?v=` on every update so browsers drop the cached copy)
+   - URL: `/local/trmnl-todoist-card.js?v=1.2.0` (change `?v=` on every update so browsers drop the cached copy)
    - Type: JavaScript module
 
    A full restart is needed the first time `www/` is created.
@@ -202,7 +202,7 @@ HACS installs from GitHub releases. To release:
 
 1. Bump the version in the header of `dist/trmnl-todoist-card.js`, the `?v=` in this README, and `CHANGELOG.md`.
 2. Push to `main` and check that the *Validate* workflow (HACS validation and template tests) passes.
-3. Publish a GitHub release (not just a tag) named after the version, e.g. `v1.1.0`.
+3. Publish a GitHub release (not just a tag) named after the version, e.g. `v1.2.0`.
 
 ## License
 

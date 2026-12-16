@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-16
 
 - Installable as a HACS custom repository (type Dashboard): `hacs.json`, card moved from `www/` to `dist/trmnl-todoist-card.js`.
 - GitHub Actions workflow with HACS validation and the template tests.
