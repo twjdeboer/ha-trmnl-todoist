@@ -15,7 +15,7 @@
  * max_items: 10                     # number, or an input_number./number./sensor. entity id
  * title: Todo                       # header text; show_header: false hides the header
  * order: overdue_first              # overdue_first | today_first
- * overdue_sort: oldest              # oldest (Todoist order) | newest
+ * overdue_sort: oldest              # oldest | newest (within each priority)
  * font_size: 20                     # px; base size, everything scales from it
  * strip_emoji: true                 # emoji dither to noise on 1-bit panels
  */
@@ -32,6 +32,12 @@ function cleanText(value, stripEmoji) {
   s = s.replace(/`([^`]*)`/g, "$1");                                // `code`
   if (stripEmoji) s = s.replace(EMOJI_RE, "");
   return s.replace(/\s+/g, " ").trim();
+}
+
+// Newest overdue first, keeping the sensor's priority order (stable sort).
+function newestFirst(tasks) {
+  const prio = (t) => (Number.isInteger(t.priority) ? t.priority : 4);
+  return [...tasks].reverse().sort((a, b) => prio(a) - prio(b));
 }
 
 function el(tag, cls, text) {
@@ -171,9 +177,9 @@ class TrmnlTodoistCard extends HTMLElement {
     }
     const a = st.attributes || {};
     const unavailable = st.state === "unavailable" || st.state === "unknown";
-    const overdueAll = Array.isArray(a.overdue) ? [...a.overdue] : [];
+    let overdueAll = Array.isArray(a.overdue) ? [...a.overdue] : [];
     const todayAll = Array.isArray(a.today) ? a.today : [];
-    if (c.overdue_sort === "newest") overdueAll.reverse();
+    if (c.overdue_sort === "newest") overdueAll = newestFirst(overdueAll);
     const nOver = Number.isFinite(+a.overdue_count) ? +a.overdue_count : overdueAll.length;
     const nToday = Number.isFinite(+a.today_count) ? +a.today_count : todayAll.length;
 
@@ -268,7 +274,7 @@ if (!window.customCards.some((x) => x.type === CARD_TAG)) {
  *                                   # sets no height), or a fixed height in px
  * font_size: 16                     # px; 16 fits 9 rows in 240px, 20 in 480px
  * order: overdue_first              # overdue_first | today_first
- * overdue_sort: oldest              # oldest | newest
+ * overdue_sort: oldest              # oldest | newest (within each priority)
  * strip_emoji: true
  */
 const MINI_TAG = "trmnl-todoist-mini-card";
@@ -414,9 +420,9 @@ class TrmnlTodoistMiniCard extends HTMLElement {
     const st = this._hass.states[c.entity];
     const a = st?.attributes || {};
     const unavailable = !st || st.state === "unavailable" || st.state === "unknown";
-    const overdue = (Array.isArray(a.overdue) ? [...a.overdue] : []).map((t) => ({ ...t, over: true }));
+    let overdue = (Array.isArray(a.overdue) ? [...a.overdue] : []).map((t) => ({ ...t, over: true }));
     const today = Array.isArray(a.today) ? a.today : [];
-    if (c.overdue_sort === "newest") overdue.reverse();
+    if (c.overdue_sort === "newest") overdue = newestFirst(overdue);
     const nOver = Number.isFinite(+a.overdue_count) ? +a.overdue_count : overdue.length;
     const nToday = Number.isFinite(+a.today_count) ? +a.today_count : today.length;
     const total = nOver + nToday;

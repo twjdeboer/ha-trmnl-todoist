@@ -74,14 +74,31 @@ RESP = {
     ]},
     "todo.inbox": {"items": []},
 }
-DL_RESP = {"status": 200, "headers": {}, "content": {"next_cursor": None, "results": [
-    {"id": "b", "deadline": {"date": "2026-12-13", "lang": "en"}},
-    {"id": "d", "deadline": {"date": "2026-12-15", "lang": "en"}},
-    {"id": "e", "deadline": {"date": "2026-12-15", "lang": "en"}},
-    {"id": "f", "deadline": {"date": "2026-12-15", "lang": "en"}},
-    {"id": "i", "deadline": {"date": "2026-12-14", "lang": "en"}},
-    {"id": "not-in-ha", "deadline": {"date": "2026-12-01", "lang": "en"}},
-]}}
+def _api(results):
+    return {"status": 200, "headers": {}, "content": {"next_cursor": None, "results": results}}
+
+
+def _dl(day):
+    return {"date": day, "lang": "en"}
+
+
+# API priority counts up: 1 = no priority (p4 in the app), 4 = urgent (p1).
+DL_RESP = _api([
+    {"id": "a", "deadline": None, "priority": 1},
+    {"id": "b", "deadline": _dl("2026-12-13"), "priority": 1},
+    {"id": "d", "deadline": _dl("2026-12-15"), "priority": 1},
+    {"id": "e", "deadline": _dl("2026-12-15"), "priority": 1},
+    {"id": "f", "deadline": _dl("2026-12-15"), "priority": 1},
+    {"id": "g", "deadline": None, "priority": 1},
+    {"id": "h", "deadline": None, "priority": 1},
+    {"id": "i", "deadline": _dl("2026-12-14"), "priority": 1},
+    {"id": "j", "deadline": None, "priority": 1},
+    {"id": "not-in-ha", "deadline": _dl("2026-12-01"), "priority": 4},
+])
+PRIO_RESP = _api([
+    {**t, "priority": {"i": 4, "f": 3, "h": 4, "e": 2}.get(t["id"], t["priority"])}
+    for t in DL_RESP["content"]["results"]
+])
 
 
 def _render(template, variables):
@@ -110,9 +127,9 @@ def _rows(items):
 
 def test_rest_command_query():
     cfg, _, _ = _load()
-    url = cfg["rest_command"]["todoist_deadlines_due"]["url"]
+    url = cfg["rest_command"]["todoist_tasks_due"]["url"]
     assert url.startswith("https://api.todoist.com/api/v1/tasks/filter?")
-    assert "query=deadline before: tomorrow" in url and "lang=en" in url
+    assert "query=today | overdue | deadline before: tomorrow&" in url and "lang=en" in url
 
 
 def test_dates_and_deadlines():
@@ -132,6 +149,17 @@ def test_dates_and_deadlines():
         ("H", 0, "", None),
     ]
     assert s["state"] == 9 and s["overdue_count"] == 4 and s["today_count"] == 5
+    assert all(x["priority"] == 4 for x in s["overdue"] + s["today"])
+
+
+def test_priority_first_then_date_order():
+    s = _sensor({"resp": RESP, "dl_resp": PRIO_RESP})
+    # I p1, F p2, then A and B (p4) in date order.
+    assert [(x["summary"][0], x["priority"]) for x in s["overdue"]] == [
+        ("I", 1), ("F", 2), ("A", 4), ("B", 4)]
+    # H p1, E p3, then J, G (timed), D (deadline) as before.
+    assert [(x["summary"][0], x["priority"]) for x in s["today"]] == [
+        ("H", 1), ("E", 3), ("J", 4), ("G", 4), ("D", 4)]
 
 
 def test_deadline_api_error_falls_back_to_dates():
@@ -141,6 +169,7 @@ def test_deadline_api_error_falls_back_to_dates():
         assert s["available"] is True and s["deadlines_ok"] is False
         assert [r[0] for r in _rows(s["overdue"])] == ["A", "F"]
         assert all(x["dl_days"] is None for x in s["overdue"] + s["today"])
+        assert all(x["priority"] == 4 for x in s["overdue"] + s["today"])
 
 
 def test_no_todo_lists_is_unavailable():

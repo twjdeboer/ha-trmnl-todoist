@@ -1,6 +1,7 @@
 # ---------------------------------------------------------------------------
 # Todoist: tasks due today + overdue, across all projects -> sensor.todoist_due
 # v1.1: "due" = earliest of the task's date and its deadline.
+# v1.2: each section sorted by Todoist priority first (p1 at the top).
 #
 # Install (HAOS):
 #   1. configuration.yaml (once):
@@ -20,25 +21,28 @@
 # Data sources:
 #   - Todoist integration (todo.* entities): tasks, project names, dates.
 #     todo.get_items reads the integration's cache; no extra API calls.
-#   - Todoist API v1 (rest_command, 1 call / 5 min): deadlines, which the
-#     integration does not expose. Matched to tasks by task id.
-#     If that call fails, the sensor keeps working on dates only and sets
-#     deadlines_ok: false.
+#   - Todoist API v1 (rest_command, 1 call / 5 min): deadlines and priorities,
+#     which the integration does not expose. Matched to tasks by task id.
+#     If that call fails, the sensor keeps working on dates only, without
+#     priorities, and sets deadlines_ok: false.
 #
 # Sensor:
 #   state       total due today + overdue
 #   attributes  overdue_count, today_count, deadlines_ok,
-#               overdue / today: [{summary, project, time, days, dl_days}]  (max 50 each)
+#               overdue / today: [{summary, project, time, days, dl_days, priority}]  (max 50 each)
 #                 days     days since the effective due day (earliest of date/deadline)
 #                 time     due time, only when the date (not the deadline) is that day
 #                 dl_days  days since the deadline if it is today or past, else null
+#                 priority 1-4 as in the Todoist app: 1 = p1 (urgent), 4 = p4 (none)
+#               Both sorted by priority first (p1 at the top), then:
 #               overdue: oldest first; today: timed (by time), then deadlines, then all-day
 # ---------------------------------------------------------------------------
 rest_command:
-  todoist_deadlines_due:
-    # Open tasks whose deadline is today or earlier. lang=en pins the filter
-    # keywords to English whatever your Todoist app language is.
-    url: "https://api.todoist.com/api/v1/tasks/filter?query=deadline before: tomorrow&lang=en&limit=200"
+  todoist_tasks_due:
+    # Open tasks that are due today, overdue, or have a deadline of today or
+    # earlier: their deadlines and priorities. lang=en pins the filter keywords
+    # to English whatever your Todoist app language is.
+    url: "https://api.todoist.com/api/v1/tasks/filter?query=today | overdue | deadline before: tomorrow&lang=en&limit=200"
     method: get
     headers:
       authorization: !secret todoist_api_bearer
@@ -63,20 +67,27 @@ template:
           status: needs_action
         response_variable: resp
         continue_on_error: true
-      - action: rest_command.todoist_deadlines_due
+      - action: rest_command.todoist_tasks_due
         response_variable: dl_resp
         continue_on_error: true
       - variables:
           todoist_due: |-
             {%- set today = now().date() -%}
-            {%- set ns = namespace(overdue=[], today=[], lists=0, pairs=[]) -%}
+            {%- set ns = namespace(overdue=[], today=[], lists=0, pairs=[], prios=[]) -%}
             {%- set dl_ok = dl_resp is defined and dl_resp.status == 200 and dl_resp.content is mapping -%}
             {%- if dl_ok -%}
-              {%- for t in dl_resp.content.get('results', []) if t.get('deadline') -%}
-                {%- set ns.pairs = ns.pairs + [(t['id'], t['deadline']['date'])] -%}
+              {%- for t in dl_resp.content.get('results', []) -%}
+                {%- if t.get('deadline') -%}
+                  {%- set ns.pairs = ns.pairs + [(t['id'], t['deadline']['date'])] -%}
+                {%- endif -%}
+                {#- The API counts priority up (4 = urgent); the app counts down (p1 = urgent). -#}
+                {%- if t.get('priority') in [1, 2, 3, 4] -%}
+                  {%- set ns.prios = ns.prios + [(t['id'], 5 - t['priority'])] -%}
+                {%- endif -%}
               {%- endfor -%}
             {%- endif -%}
             {%- set deadlines = dict(ns.pairs) -%}
+            {%- set prios = dict(ns.prios) -%}
             {%- for eid, res in (resp | default({}, true)).items() -%}
               {%- set ns.lists = ns.lists + 1 -%}
               {%- set project = state_attr(eid, 'friendly_name') or eid -%}
@@ -105,7 +116,8 @@ template:
                         'project': project,
                         'time': hm if due_day == eff else '',
                         'days': age,
-                        'dl_days': (today - dl_day).days if dl_day is not none and dl_day <= today else none
+                        'dl_days': (today - dl_day).days if dl_day is not none and dl_day <= today else none,
+                        'priority': prios.get(i.get('uid'), 4)
                       } -%}
                   {%- if age > 0 -%}
                     {%- set ns.overdue = ns.overdue + [t] -%}
@@ -119,10 +131,12 @@ template:
             {{ {
               'ok': ns.lists > 0,
               'dl_ok': dl_ok,
-              'overdue': ns.overdue | sort(attribute='time') | sort(attribute='days', reverse=true) | list,
-              'today': (ns.today | selectattr('time') | sort(attribute='time') | list)
-                       + (untimed | selectattr('dl_days', 'number') | list)
-                       + (untimed | rejectattr('dl_days', 'number') | list)
+              'overdue': ns.overdue | sort(attribute='time') | sort(attribute='days', reverse=true)
+                         | sort(attribute='priority') | list,
+              'today': ((ns.today | selectattr('time') | sort(attribute='time') | list)
+                        + (untimed | selectattr('dl_days', 'number') | list)
+                        + (untimed | rejectattr('dl_days', 'number') | list))
+                       | sort(attribute='priority') | list
             } }}
     sensor:
       - name: Todoist due

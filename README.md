@@ -9,6 +9,7 @@ Home Assistant dashboard card that shows every Todoist task due today or overdue
 
 - Tasks from all Todoist projects, each labelled with its project.
 - A task's due day is the **earlier of its date and its deadline**; tasks with only a deadline are included.
+- Sorted by **Todoist priority** first (p1 at the top), then by date.
 - Overdue and today are distinguishable without colour or grey: inverted vs outlined section bars, filled vs hollow markers.
 - Configurable number of rows (fixed, or from an `input_number`), `+N more` when truncated.
 - Pure black and white, whole-pixel borders, emoji stripped, Todoist markdown flattened.
@@ -20,12 +21,12 @@ Home Assistant dashboard card that shows every Todoist task due today or overdue
 ```
 Todoist integration (todo.* entities) ──todo.get_items──┐
                                                          ├─► sensor.todoist_due ─► custom:trmnl-todoist-card ─► TRMNL HA app ─► TRMNL
-Todoist API v1 /tasks/filter (deadlines) ─rest_command──┘     (trigger template,        (Lovelace, 1-bit layout)    (screenshot)
+Todoist API v1 (deadlines, priorities) ───rest_command──┘     (trigger template,        (Lovelace, 1-bit layout)    (screenshot)
                                                                 every 5 min)
 ```
 
 - **Tasks, project names, dates** come from the core Todoist integration. `todo.get_items` reads the integration's cache, so it adds no Todoist API calls. New projects are picked up automatically (`integration_entities('todoist')`).
-- **Deadlines** come from Todoist's API, one call every 5 minutes, because Home Assistant's to-do items have no deadline field. They are matched to the integration's tasks by task ID. If that call fails, the sensor keeps working on dates only and sets `deadlines_ok: false`.
+- **Deadlines and priorities** come from Todoist's API, one call every 5 minutes, because Home Assistant's to-do items have neither. They are matched to the integration's tasks by task ID. If that call fails, the sensor keeps working on dates only, without priority sorting, and sets `deadlines_ok: false`.
 - **All date maths runs in Home Assistant's timezone**, not in the browser: the screenshot browser may run in UTC.
 
 ## Requirements
@@ -96,7 +97,7 @@ max_items: 10
 | `entity` | *required* | The sensor from `packages/todoist_due.yaml`. |
 | `max_items` | `10` | Rows to show, 1–50. A number, or an entity ID (`input_number.*`, `number.*`, `sensor.*`) to change it from the UI. |
 | `order` | `overdue_first` | `overdue_first` or `today_first`. |
-| `overdue_sort` | `oldest` | `oldest` (Todoist's order) or `newest`. |
+| `overdue_sort` | `oldest` | `oldest` or `newest` first, within each priority. |
 | `font_size` | `20` | Base size in px; everything scales from it. 20px fits about 11 rows on 800×480. |
 | `title` | `Todo` | Header text. |
 | `show_header` | `true` | Hide the header with `false`. |
@@ -112,7 +113,7 @@ max_items: 10
 | `14:00` | Due time today (blank: no time set) |
 | White-on-black `DL` | Deadline is today |
 | White-on-black `2d` | Deadline passed 2 days ago |
-| `DL offline` in header | Deadlines could not be fetched; dates only |
+| `DL offline` in header | Deadlines and priorities could not be fetched; dates only |
 | `+3 more` | Tasks beyond `max_items` |
 
 ## Mini card
@@ -144,7 +145,7 @@ The slot needs a height for this: a sections view with a set card height, a grid
 | `height` | `auto` | `auto` fills the slot (240px if the slot has no height), or a fixed height in px. |
 | `font_size` | `16` | Base size in px. Rows follow from it: smaller text fits more rows. |
 | `order` | `overdue_first` | `overdue_first` or `today_first`. |
-| `overdue_sort` | `oldest` | `oldest` (Todoist's order) or `newest`. |
+| `overdue_sort` | `oldest` | `oldest` or `newest` first, within each priority. |
 | `strip_emoji` | `true` | Emoji dither to noise on 1-bit panels. |
 
 | Element | Meaning |
@@ -160,13 +161,14 @@ The slot needs a height for this: a sections view with a set card height, a grid
 | Attribute | Content |
 | --- | --- |
 | `overdue_count`, `today_count` | Totals |
-| `deadlines_ok` | `false` if the deadline API call failed |
-| `overdue`, `today` | Up to 50 each: `{summary, project, time, days, dl_days}` |
+| `deadlines_ok` | `false` if the Todoist API call (deadlines and priorities) failed |
+| `overdue`, `today` | Up to 50 each: `{summary, project, time, days, dl_days, priority}` |
 
 - `days`: days since the effective due day (earlier of date and deadline).
 - `time`: due time, only when the date (not the deadline) is that day.
 - `dl_days`: days since the deadline if it is today or past, otherwise `null`.
-- Order: overdue oldest first; today timed tasks by time, then deadlines, then the rest.
+- `priority`: 1–4 as in the Todoist app, 1 = p1 (urgent), 4 = p4 (none, or unknown).
+- Order: priority first (p1 at the top), then overdue oldest first; today timed tasks by time, then deadlines, then the rest.
 
 ## Security
 
@@ -178,9 +180,8 @@ The slot needs a height for this: a sections view with a set card height, a grid
 
 ## Limitations
 
-- Task priority isn't exposed by Home Assistant's Todoist to-do items, so there is no priority sorting.
 - Overdue means the due day is before today; a task due today at 09:00 stays under Today after 09:00.
-- The deadline query returns at most 200 tasks with a deadline of today or earlier (one API page).
+- The Todoist API query returns at most 200 tasks that are due today, overdue or have a deadline of today or earlier (one API page). Beyond that, tasks lose their deadline and sort as p4.
 - Updates every 5 minutes and at midnight rollover within 5 minutes.
 
 ## Development
