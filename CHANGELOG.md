@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0 — Unreleased
+
+Now a Home Assistant integration, installed with HACS as type **Integration**. It replaces the 1.x YAML package and card; see *Upgrading from 1.x* in the README.
+
+- Set up from the UI (Settings → Devices & services). No `configuration.yaml`, `secrets.yaml` or recorder edits: it reuses the Todoist integration's token (or one you enter), and keeps the task lists out of the history database itself.
+- The integration serves both cards and loads them on every dashboard, with its version in the URL, so there is no resource to add and no stale cached card after updates.
+- `sensor.todoist_due` keeps its state and attributes; both cards work unchanged.
+- Tasks update every minute (was 5); deadlines and priorities every 5 minutes.
+- Deadlines and priorities for up to 2,000 tasks (was 200): the API's pages are followed.
+- A repair notice appears while the 1.x sensor is still registered.
+- Tests run the integration in Home Assistant's test harness; CI adds hassfest.
+
 ## 1.2.0 — 2026-12-16
 
 - Installable as a HACS custom repository (type Dashboard): `hacs.json`, card moved from `www/` to `dist/trmnl-todoist-card.js`.

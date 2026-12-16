@@ -1,0 +1,9 @@
+{
+  "entity": {
+    "sensor": {
+      "todoist_due": {
+        "default": "mdi:calendar-alert"
+      }
+    }
+  }
+}

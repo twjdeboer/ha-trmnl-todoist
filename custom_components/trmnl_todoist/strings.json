@@ -1,0 +1,48 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Shows the Todoist tasks due today and overdue as sensor.todoist_due, with cards for TRMNL e-ink screens. Leave the token empty to use the token of your Todoist integration.",
+        "data": {
+          "token": "Todoist API token (optional)"
+        },
+        "data_description": {
+          "token": "Only needed to use a different Todoist token. Todoist > Settings > Integrations > Developer."
+        }
+      },
+      "reconfigure": {
+        "description": "Leave the token empty to use the token of your Todoist integration.",
+        "data": {
+          "token": "Todoist API token (optional)"
+        },
+        "data_description": {
+          "token": "Only needed to use a different Todoist token. Todoist > Settings > Integrations > Developer."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the Todoist API.",
+      "invalid_auth": "Todoist refused the token.",
+      "no_token": "The Todoist integration has no token. Enter one."
+    },
+    "abort": {
+      "already_configured": "TRMNL Todoist is already set up.",
+      "reconfigure_successful": "Saved.",
+      "single_instance_allowed": "TRMNL Todoist is already set up.",
+      "todoist_missing": "Set up the Todoist integration first: TRMNL Todoist reads its to-do lists."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "todoist_due": {
+        "name": "Todoist due"
+      }
+    }
+  },
+  "issues": {
+    "legacy_package": {
+      "title": "Remove the TRMNL Todoist YAML package",
+      "description": "{entity_id} comes from the YAML package of TRMNL Todoist 1.x, which this integration replaces. Delete packages/todoist_due.yaml, remove {entity_id} under Settings > Entities after a restart, then rename the integration's sensor to sensor.todoist_due."
+    }
+  }
+}
