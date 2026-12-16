@@ -1,9 +1,10 @@
 /*
- * trmnl-todoist-card  v1.2.0
+ * trmnl-todoist-card  v2.0.0
  * Todoist tasks due today + overdue, for 1-bit e-ink (TRMNL OG, 800x480).
  * Two cards: trmnl-todoist-card (full screen, below) and trmnl-todoist-mini-card
  * (part of a screen, further down this file).
- * Data source: sensor.todoist_due (packages/todoist_due.yaml, v1.1+).
+ * Data source: sensor.todoist_due from the TRMNL Todoist integration, which also
+ * serves this file and loads it on every dashboard.
  * No dependencies. Task text is inserted with textContent only (no HTML injection).
  *
  * Right column: days overdue ("3d") or due time ("14:00").

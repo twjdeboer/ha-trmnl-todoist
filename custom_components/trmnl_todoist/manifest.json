@@ -1,0 +1,15 @@
+{
+  "domain": "trmnl_todoist",
+  "name": "TRMNL Todoist",
+  "after_dependencies": ["frontend", "todo", "todoist"],
+  "codeowners": ["@twjdeboer"],
+  "config_flow": true,
+  "dependencies": ["http"],
+  "documentation": "https://github.com/twjdeboer/ha-trmnl-todoist",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/twjdeboer/ha-trmnl-todoist/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "2.0.0"
+}

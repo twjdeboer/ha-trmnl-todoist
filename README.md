@@ -3,7 +3,7 @@
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
 [![Validate](https://github.com/twjdeboer/ha-trmnl-todoist/actions/workflows/validate.yml/badge.svg)](https://github.com/twjdeboer/ha-trmnl-todoist/actions/workflows/validate.yml)
 
-Home Assistant dashboard card that shows every Todoist task due today or overdue, across all projects, laid out for a 1-bit e-ink display (TRMNL OG, 800×480).
+Home Assistant integration that shows every Todoist task due today or overdue, across all projects, with dashboard cards laid out for a 1-bit e-ink display (TRMNL OG, 800×480).
 
 ![1-bit render at 800×480](https://raw.githubusercontent.com/twjdeboer/ha-trmnl-todoist/main/docs/preview-1bit.png)
 
@@ -14,75 +14,61 @@ Home Assistant dashboard card that shows every Todoist task due today or overdue
 - Configurable number of rows (fixed, or from an `input_number`), `+N more` when truncated.
 - Pure black and white, whole-pixel borders, emoji stripped, Todoist markdown flattened.
 - A compact mini card for a quarter or a column of the screen, next to other information.
-- No custom components or frontend dependencies: one template package, one card file (installable with HACS).
+- One install through HACS: set up from the UI, no YAML, reuses your Todoist integration's token, cards loaded automatically.
 
 ## How it works
 
 ```
 Todoist integration (todo.* entities) ──todo.get_items──┐
                                                          ├─► sensor.todoist_due ─► custom:trmnl-todoist-card ─► TRMNL HA app ─► TRMNL
-Todoist API v1 (deadlines, priorities) ───rest_command──┘     (trigger template,        (Lovelace, 1-bit layout)    (screenshot)
-                                                                every 5 min)
+Todoist API v1 (deadlines, priorities) ─────────────────┘     (TRMNL Todoist           (Lovelace, 1-bit layout)    (screenshot)
+                                                                integration)
 ```
 
-- **Tasks, project names, dates** come from the core Todoist integration. `todo.get_items` reads the integration's cache, so it adds no Todoist API calls. New projects are picked up automatically (`integration_entities('todoist')`).
+- **Tasks, project names, dates** come from the core Todoist integration, every minute. `todo.get_items` reads the integration's cache, so it adds no Todoist API calls. New projects are picked up automatically.
 - **Deadlines and priorities** come from Todoist's API, one call every 5 minutes, because Home Assistant's to-do items have neither. They are matched to the integration's tasks by task ID. If that call fails, the sensor keeps working on dates only, without priority sorting, and sets `deadlines_ok: false`.
+- **The cards** are part of the integration. It serves them and loads them on every dashboard, with its version in the URL so browsers pick up a new version after an update.
 - **All date maths runs in Home Assistant's timezone**, not in the browser: the screenshot browser may run in UTC.
 
 ## Requirements
 
-- Home Assistant with the [Todoist integration](https://www.home-assistant.io/integrations/todoist/) configured. Written against Home Assistant 2026.12; needs 2024.10 or later for the `triggers:`/`actions:` template syntax.
-- A Todoist API token (Todoist → Settings → Integrations → Developer).
+- Home Assistant 2025.1 or later, with the [Todoist integration](https://www.home-assistant.io/integrations/todoist/) set up. Brand icons show from Home Assistant 2026.3.
+- [HACS](https://hacs.xyz/).
 - For the e-ink display: the [TRMNL HA app](https://github.com/usetrmnl/trmnl-home-assistant), sending to TRMNL cloud or a self-hosted server.
 
 ## Install
 
-The install has two parts: the **card** (via HACS or by hand) and the **sensor package** (always by hand, because HACS can't install Home Assistant packages). Paths are relative to the Home Assistant config folder (`/config`, shown as `homeassistant/` in File editor).
+Upgrading from 1.x? Follow [Upgrading from 1.x](#upgrading-from-1x) first.
 
-### 1. Card
+1. **Add the repository to HACS**
 
-**With HACS (recommended)**
+   [![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=twjdeboer&repository=ha-trmnl-todoist&category=integration)
 
-[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=twjdeboer&repository=ha-trmnl-todoist&category=plugin)
+   Or by hand: HACS → ⋮ → Custom repositories → repository `https://github.com/twjdeboer/ha-trmnl-todoist`, type **Integration**.
 
-Or by hand: HACS → ⋮ → Custom repositories → repository `https://github.com/twjdeboer/ha-trmnl-todoist`, type **Dashboard**. Then open *TRMNL Todoist Card* in HACS and download it. HACS adds the dashboard resource (`/hacsfiles/ha-trmnl-todoist/trmnl-todoist-card.js`) and updates it for you; reload the browser after downloading.
+2. **Download** *TRMNL Todoist* in HACS, then restart Home Assistant.
 
-**Manually**
+3. **Add the integration**: Settings → Devices & services → Add integration → *TRMNL Todoist*. Leave the token empty to use your Todoist integration's token, or enter another one (Todoist → Settings → Integrations → Developer). This creates `sensor.todoist_due` and loads the cards; reload the browser to see them in the card picker.
 
-1. Copy `dist/trmnl-todoist-card.js` → `www/trmnl-todoist-card.js`.
-2. Settings → Dashboards → ⋮ → Resources → Add resource
-   - URL: `/local/trmnl-todoist-card.js?v=1.2.0` (change `?v=` on every update so browsers drop the cached copy)
-   - Type: JavaScript module
+4. **Dashboard**: create a dashboard with URL `dashboard-trmnl`, hide it from the sidebar, and paste `dashboards/trmnl-dashboard.yaml` into its raw configuration editor.
 
-   A full restart is needed the first time `www/` is created.
+5. **TRMNL HA app**: capture `/dashboard-trmnl/todo` with the TRMNL OG preset or viewport `800x480`, palette `bw`, dither method `none`, zoom `1`. The card is already pure black and white, so dithering only adds speckle around the text.
 
-### 2. Sensor package
+To change the token later: Settings → Devices & services → TRMNL Todoist → ⋮ → Reconfigure.
 
-1. **Copy** `packages/todoist_due.yaml` → `packages/todoist_due.yaml`.
+### Upgrading from 1.x
 
-2. **`configuration.yaml`**: enable packages and keep the sensor's large attributes out of the recorder database. Merge into existing `homeassistant:` / `recorder:` blocks if you have them.
-   ```yaml
-   homeassistant:
-     packages: !include_dir_named packages
+Version 1.x was a YAML package plus a card. The integration replaces both and keeps the sensor's name and attributes, so your dashboards keep working.
 
-   recorder:
-     exclude:
-       entities:
-         - sensor.todoist_due
-   ```
+1. **Remove the 1.x pieces**
+   - Delete `packages/todoist_due.yaml`. Remove `packages: !include_dir_named packages` from `configuration.yaml` if nothing else uses it, and `sensor.todoist_due` from `recorder: exclude:` (the integration keeps the task lists out of the database itself).
+   - Delete `todoist_api_bearer` from `secrets.yaml`.
+   - Settings → Dashboards → ⋮ → Resources: delete the `trmnl-todoist-card.js` resource.
+   - Installed the card with HACS? Remove *TRMNL Todoist Card* in HACS, then delete the repository under HACS → ⋮ → Custom repositories, so it can be added again as an integration. Copied it by hand? Delete `www/trmnl-todoist-card.js`.
+2. **Restart**, then Settings → Entities: delete the old `sensor.todoist_due` (it shows as no longer provided), so the integration's sensor can take its name.
+3. **Install** as above.
 
-3. **`secrets.yaml`**: add the token, including the word `Bearer` (see `secrets.yaml.example`).
-   ```yaml
-   todoist_api_bearer: "Bearer <your Todoist API token>"
-   ```
-
-4. **Check and restart**: Developer tools → YAML → Check configuration, then restart. A full restart is needed when `rest_command` entries are added.
-
-### 3. Dashboard and TRMNL
-
-1. **Dashboard**: create a dashboard with URL `dashboard-trmnl`, hide it from the sidebar, and paste `dashboards/trmnl-dashboard.yaml` into its raw configuration editor.
-
-2. **TRMNL HA app**: capture `/dashboard-trmnl/todo` with the TRMNL OG preset or viewport `800x480`, palette `bw`, dither method `none`, zoom `1`. The card is already pure black and white, so dithering only adds speckle around the text.
+If the integration's sensor ends up as `sensor.todoist_due_2`, the old sensor is still registered: Home Assistant shows a repair notice. Delete the old one and rename the new one to `sensor.todoist_due`.
 
 ## Card options
 
@@ -94,7 +80,7 @@ max_items: 10
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `entity` | *required* | The sensor from `packages/todoist_due.yaml`. |
+| `entity` | *required* | `sensor.todoist_due` from the integration. |
 | `max_items` | `10` | Rows to show, 1–50. A number, or an entity ID (`input_number.*`, `number.*`, `sensor.*`) to change it from the UI. |
 | `order` | `overdue_first` | `overdue_first` or `today_first`. |
 | `overdue_sort` | `oldest` | `oldest` or `newest` first, within each priority. |
@@ -139,7 +125,7 @@ The slot needs a height for this: a sections view with a set card height, a grid
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `entity` | *required* | The sensor from `packages/todoist_due.yaml`. |
+| `entity` | *required* | `sensor.todoist_due` from the integration. |
 | `title` | `Todo` | Header text. |
 | `show_count` | `true` | Total due today plus overdue, right of the title. |
 | `height` | `auto` | `auto` fills the slot (240px if the slot has no height), or a fixed height in px. |
@@ -156,7 +142,7 @@ The slot needs a height for this: a sections view with a set card height, a grid
 
 ## Sensor
 
-`sensor.todoist_due`: state is the total due today plus overdue; unavailable when no Todoist to-do lists respond.
+`sensor.todoist_due`: state is the total due today plus overdue; unavailable when no Todoist to-do lists respond. The task lists aren't recorded in the history database.
 
 | Attribute | Content |
 | --- | --- |
@@ -173,37 +159,39 @@ The slot needs a height for this: a sections view with a set card height, a grid
 ## Security
 
 - **Task text is never inserted as HTML** (`textContent` only), so content from shared projects or email-forwarded tasks can't inject markup into the dashboard.
-- **The Todoist token has full account access**; personal tokens can't be scoped. A read-only token needs your own OAuth app with the `data:read` scope. Keep `secrets.yaml` out of version control (it's in `.gitignore` here) and keep Home Assistant backups encrypted.
-- **`/local/` (the `www` folder) and `/hacsfiles/` are served without authentication.** The card holds no secrets; don't put anything sensitive in `www`.
+- **The Todoist token has full account access**; personal tokens can't be scoped. By default the integration uses the Todoist integration's token and stores none of its own. A token you enter is stored in Home Assistant's config entries, like the Todoist integration's. Keep Home Assistant backups encrypted.
+- **The cards are served without authentication** (`/trmnl_todoist/`), like `/local/`. They hold no secrets.
 - **Use a dedicated non-admin Home Assistant user** for the TRMNL HA app's access token.
 - **Outbound access**: Home Assistant needs HTTPS to `api.todoist.com` (already required by the Todoist integration). Allow it if you block internet access from the Home Assistant network.
 
 ## Limitations
 
 - Overdue means the due day is before today; a task due today at 09:00 stays under Today after 09:00.
-- The Todoist API query returns at most 200 tasks that are due today, overdue or have a deadline of today or earlier (one API page). Beyond that, tasks lose their deadline and sort as p4.
-- Updates every 5 minutes and at midnight rollover within 5 minutes.
+- Deadlines and priorities are fetched for up to 2,000 tasks that are due today, overdue or have a deadline of today or earlier (10 API pages). Beyond that, tasks lose their deadline and sort as p4.
+- Tasks update every minute; deadlines and priorities every 5 minutes.
 
 ## Development
 
 ```sh
-pip install pyyaml jinja2              # template tests
-python3 tests/test_sensor_template.py  # or: pytest tests/
+pip install -r requirements_test.txt
+pytest                                 # logic and Home Assistant tests
 
 pip install playwright pillow && playwright install chromium
-python3 tests/render/render.py         # renders scenarios to tests/render/out/
+python3 tests/render/render.py         # renders the cards to tests/render/out/
 python3 tests/render/render.py --docs  # also refreshes docs/preview-*.png
 ```
 
-The template tests render the sensor template in a Jinja sandbox with stand-ins for Home Assistant's helpers (`now`, `as_datetime`, `as_local`, `strptime`, `state_attr`). They catch logic and syntax regressions but don't replace a check on a live Home Assistant.
+- `custom_components/trmnl_todoist/logic.py` holds the date, deadline and priority logic, with no Home Assistant imports; `tests/test_logic.py` tests it on its own.
+- `tests/test_integration.py` runs the integration in Home Assistant's test harness: setup flow, sensor, API errors and paging, cards, the 1.x repair notice.
+- The cards are `custom_components/trmnl_todoist/frontend/trmnl-todoist-card.js`; `tests/render/` renders them in headless Chromium and thresholds the result to 1-bit.
 
 ### Releasing
 
 HACS installs from GitHub releases. To release:
 
-1. Bump the version in the header of `dist/trmnl-todoist-card.js`, the `?v=` in this README, and `CHANGELOG.md`.
-2. Push to `main` and check that the *Validate* workflow (HACS validation and template tests) passes.
-3. Publish a GitHub release (not just a tag) named after the version, e.g. `v1.2.0`.
+1. Bump the version in `custom_components/trmnl_todoist/manifest.json`, `const.py`, the header of `frontend/trmnl-todoist-card.js`, and `CHANGELOG.md`. A test checks that they agree.
+2. Push to `main` and check that the *Validate* workflow (HACS, hassfest, tests) passes.
+3. Publish a GitHub release (not just a tag) named after the version, e.g. `v2.0.0`.
 
 ## License
 

@@ -1,5 +1,4 @@
 {
-  "name": "TRMNL Todoist Card",
-  "filename": "trmnl-todoist-card.js",
-  "homeassistant": "2024.10.0"
+  "name": "TRMNL Todoist",
+  "homeassistant": "2025.1.0"
 }
