@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Installable as a HACS custom repository (type Dashboard): `hacs.json`, card moved from `www/` to `dist/trmnl-todoist-card.js`.
+- GitHub Actions workflow with HACS validation and the template tests.
+
 ## 1.1.0 — 2026-12-15
 
 - Due day is now the earlier of a task's date and its deadline; tasks with only a deadline are included.

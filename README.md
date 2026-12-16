@@ -1,15 +1,18 @@
 # ha-trmnl-todoist
 
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Validate](https://github.com/twjdeboer/ha-trmnl-todoist/actions/workflows/validate.yml/badge.svg)](https://github.com/twjdeboer/ha-trmnl-todoist/actions/workflows/validate.yml)
+
 Home Assistant dashboard card that shows every Todoist task due today or overdue, across all projects, laid out for a 1-bit e-ink display (TRMNL OG, 800×480).
 
-![1-bit render at 800×480](docs/preview-1bit.png)
+![1-bit render at 800×480](https://raw.githubusercontent.com/twjdeboer/ha-trmnl-todoist/main/docs/preview-1bit.png)
 
 - Tasks from all Todoist projects, each labelled with its project.
 - A task's due day is the **earlier of its date and its deadline**; tasks with only a deadline are included.
 - Overdue and today are distinguishable without colour or grey: inverted vs outlined section bars, filled vs hollow markers.
 - Configurable number of rows (fixed, or from an `input_number`), `+N more` when truncated.
 - Pure black and white, whole-pixel borders, emoji stripped, Todoist markdown flattened.
-- No custom components or frontend dependencies: one template package, one card file.
+- No custom components or frontend dependencies: one template package, one card file (installable with HACS).
 
 ## How it works
 
@@ -32,11 +35,28 @@ Todoist API v1 /tasks/filter (deadlines) ─rest_command──┘     (trigger t
 
 ## Install
 
-Paths are relative to the Home Assistant config folder (`/config`, shown as `homeassistant/` in File editor).
+The install has two parts: the **card** (via HACS or by hand) and the **sensor package** (always by hand, because HACS can't install Home Assistant packages). Paths are relative to the Home Assistant config folder (`/config`, shown as `homeassistant/` in File editor).
 
-1. **Copy files**
-   - `packages/todoist_due.yaml` → `packages/todoist_due.yaml`
-   - `www/trmnl-todoist-card.js` → `www/trmnl-todoist-card.js`
+### 1. Card
+
+**With HACS (recommended)**
+
+[![Open your Home Assistant instance and open this repository inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=twjdeboer&repository=ha-trmnl-todoist&category=plugin)
+
+Or by hand: HACS → ⋮ → Custom repositories → repository `https://github.com/twjdeboer/ha-trmnl-todoist`, type **Dashboard**. Then open *TRMNL Todoist Card* in HACS and download it. HACS adds the dashboard resource (`/hacsfiles/ha-trmnl-todoist/trmnl-todoist-card.js`) and updates it for you; reload the browser after downloading.
+
+**Manually**
+
+1. Copy `dist/trmnl-todoist-card.js` → `www/trmnl-todoist-card.js`.
+2. Settings → Dashboards → ⋮ → Resources → Add resource
+   - URL: `/local/trmnl-todoist-card.js?v=1.1.0` (change `?v=` on every update so browsers drop the cached copy)
+   - Type: JavaScript module
+
+   A full restart is needed the first time `www/` is created.
+
+### 2. Sensor package
+
+1. **Copy** `packages/todoist_due.yaml` → `packages/todoist_due.yaml`.
 
 2. **`configuration.yaml`**: enable packages and keep the sensor's large attributes out of the recorder database. Merge into existing `homeassistant:` / `recorder:` blocks if you have them.
    ```yaml
@@ -54,15 +74,13 @@ Paths are relative to the Home Assistant config folder (`/config`, shown as `hom
    todoist_api_bearer: "Bearer <your Todoist API token>"
    ```
 
-4. **Check and restart**: Developer tools → YAML → Check configuration, then restart. A full restart is needed the first time `www/` is created and when `rest_command` entries are added.
+4. **Check and restart**: Developer tools → YAML → Check configuration, then restart. A full restart is needed when `rest_command` entries are added.
 
-5. **Dashboard resource**: Settings → Dashboards → ⋮ → Resources → Add resource
-   - URL: `/local/trmnl-todoist-card.js?v=1.1.0` (change `?v=` on every update so browsers drop the cached copy)
-   - Type: JavaScript module
+### 3. Dashboard and TRMNL
 
-6. **Dashboard**: create a dashboard with URL `dashboard-trmnl`, hide it from the sidebar, and paste `dashboards/trmnl-dashboard.yaml` into its raw configuration editor.
+1. **Dashboard**: create a dashboard with URL `dashboard-trmnl`, hide it from the sidebar, and paste `dashboards/trmnl-dashboard.yaml` into its raw configuration editor.
 
-7. **TRMNL HA app**: capture `/dashboard-trmnl/todo` with the TRMNL OG preset or viewport `800x480`, palette `bw`, dither method `none`, zoom `1`. The card is already pure black and white, so dithering only adds speckle around the text.
+2. **TRMNL HA app**: capture `/dashboard-trmnl/todo` with the TRMNL OG preset or viewport `800x480`, palette `bw`, dither method `none`, zoom `1`. The card is already pure black and white, so dithering only adds speckle around the text.
 
 ## Card options
 
@@ -115,7 +133,7 @@ max_items: 10
 
 - **Task text is never inserted as HTML** (`textContent` only), so content from shared projects or email-forwarded tasks can't inject markup into the dashboard.
 - **The Todoist token has full account access**; personal tokens can't be scoped. A read-only token needs your own OAuth app with the `data:read` scope. Keep `secrets.yaml` out of version control (it's in `.gitignore` here) and keep Home Assistant backups encrypted.
-- **`/local/` (the `www` folder) is served without authentication.** The card holds no secrets; don't put anything sensitive in `www`.
+- **`/local/` (the `www` folder) and `/hacsfiles/` are served without authentication.** The card holds no secrets; don't put anything sensitive in `www`.
 - **Use a dedicated non-admin Home Assistant user** for the TRMNL HA app's access token.
 - **Outbound access**: Home Assistant needs HTTPS to `api.todoist.com` (already required by the Todoist integration). Allow it if you block internet access from the Home Assistant network.
 
@@ -138,6 +156,14 @@ python3 tests/render/render.py --docs  # also refreshes docs/preview-1bit.png
 ```
 
 The template tests render the sensor template in a Jinja sandbox with stand-ins for Home Assistant's helpers (`now`, `as_datetime`, `as_local`, `strptime`, `state_attr`). They catch logic and syntax regressions but don't replace a check on a live Home Assistant.
+
+### Releasing
+
+HACS installs from GitHub releases. To release:
+
+1. Bump the version in the header of `dist/trmnl-todoist-card.js`, the `?v=` in this README, and `CHANGELOG.md`.
+2. Push to `main` and check that the *Validate* workflow (HACS validation and template tests) passes.
+3. Publish a GitHub release (not just a tag) named after the version, e.g. `v1.1.0`.
 
 ## License
 
