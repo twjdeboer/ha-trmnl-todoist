@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0 — Unreleased
+
+Cards for a three-column overview screen; see *Overview dashboard* in the README and `dashboards/trmnl-overview.yaml`.
+
+- `custom:trmnl-columns-card`: cards side by side at an exact height (480px by default), with a rule between columns. In each column one card fills the spare height.
+- `custom:trmnl-climate-card`: temperature, humidity and CO₂ per area, found from the sensors assigned to each area. CO₂ at or above 1000 ppm (`co2_threshold`) is white on black. Leave out technical rooms with `exclude_areas`.
+- `custom:trmnl-agenda-card`: upcoming events for 3 days (`days`), grouped by day. Finished events drop off; events under way show `now`. Uses the calendars in `entities`, or every calendar except the Todoist integration's.
+- `custom:trmnl-parcels-card`: active parcels from Parcel Tracker, with pickup and problems white on black. Hidden when there are none.
+- Fix: cards could fail with "Custom element doesn't exist" after a page load. Home Assistant's frontend replaces its custom element registry when it starts, and the integration's script could run before that. The cards are now defined once the frontend has started.
+
 ## 2.0.0 — Unreleased
 
 Now a Home Assistant integration, installed with HACS as type **Integration**. It replaces the 1.x YAML package and card; see *Upgrading from 1.x* in the README.
