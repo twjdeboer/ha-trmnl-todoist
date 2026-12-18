@@ -45,6 +45,28 @@ SHOTS = {
 }
 
 
+CLIMATE = {"type": "custom:trmnl-climate-card", "exclude_areas": ["meterkast", "Technical room"]}
+AGENDA = {"type": "custom:trmnl-agenda-card"}
+PARCELS = {"type": "custom:trmnl-parcels-card"}
+
+# Dashboard cards (tests/render/dashboard.html), with the browser in UTC and the clock
+# fixed at 2026-12-18 08:40 Europe/Amsterdam. Without cfg: the three-column dashboard.
+# name: (query, slot width, slot height or None)
+DASH_SHOTS = {
+    "dash_full": ({}, 800, 480),
+    "dash_no_parcels": ({"parcels": "none"}, 800, 480),
+    "dash_many_parcels": ({"parcels": "many"}, 800, 480),
+    "dash_agenda_empty": ({"agenda": "empty", "parcels": "none"}, 800, 480),
+    "dash_agenda_fail": ({"agenda": "fail"}, 800, 480),
+    "climate_quadrant": ({"cfg": CLIMATE}, 400, 240),
+    "climate_no_sensors": ({"climate": "nosensors", "cfg": CLIMATE}, 266, 240),
+    "agenda_short": ({"cfg": AGENDA}, 266, 200),
+    "agenda_listed": ({"cfg": {**AGENDA, "entities": ["calendar.work"], "days": 1}}, 266, 240),
+    "parcels_alone": ({"parcels": "many", "cfg": PARCELS}, 266, None),
+}
+DASH_TIME = "2026-12-18T07:40:00Z"
+
+
 def main() -> int:
     OUT.mkdir(exist_ok=True)
     errors: list[str] = []
@@ -72,12 +94,33 @@ def main() -> int:
             one_bit.save(OUT / f"{name}_1bit.png")
             print(f"{name:22} {w}x{h or 'auto'}  content {height:6.1f}px  "
                   f"{'OVERFLOW' if height > limit else 'fits'}")
+        ctx = browser.new_context(viewport={"width": 800, "height": 480}, timezone_id="UTC")
+        page = ctx.new_page()
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.clock.set_fixed_time(DASH_TIME)
+        for name, (query, w, h) in DASH_SHOTS.items():
+            q = {k: json.dumps(v) if k == "cfg" else v for k, v in query.items()}
+            q["w"] = w
+            if h:
+                q["h"] = h
+            page.goto((HERE / "dashboard.html").as_uri() + "?" + urllib.parse.urlencode(q))
+            page.wait_for_timeout(400)
+            limit = h or 480
+            shot = OUT / f"{name}.png"
+            page.screenshot(path=str(shot), clip={"x": 0, "y": 0, "width": w, "height": limit})
+            one_bit = Image.open(shot).convert("L").point(lambda v: 255 if v > 127 else 0).convert("1")
+            one_bit.save(OUT / f"{name}_1bit.png")
+            height = page.evaluate("document.getElementById('slot').scrollHeight")
+            print(f"{name:22} {w}x{h or 'auto'}  content {height:6.1f}px  "
+                  f"{'OVERFLOW' if height > limit else 'fits'}")
         browser.close()
     if "--docs" in sys.argv:
         DOCS.mkdir(exist_ok=True)
         (OUT / "full_1bit.png").replace(DOCS / "preview-1bit.png")
         (OUT / "mini_quadrant_1bit.png").replace(DOCS / "preview-mini-1bit.png")
-        print("updated docs/preview-1bit.png, docs/preview-mini-1bit.png")
+        (OUT / "dash_full_1bit.png").replace(DOCS / "preview-dashboard-1bit.png")
+        print("updated docs/preview-1bit.png, docs/preview-mini-1bit.png, docs/preview-dashboard-1bit.png")
     if errors:
         print("console errors:", *errors, sep="\n  ")
         return 1

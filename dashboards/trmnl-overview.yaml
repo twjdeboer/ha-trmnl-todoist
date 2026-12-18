@@ -1,0 +1,34 @@
+# Three-column TRMNL overview: climate | agenda + parcels | todo.
+# Add it as a second view of the TRMNL dashboard (see trmnl-dashboard.yaml):
+#   open the dashboard > pencil > ⋮ > Raw configuration editor, and add the view
+#   below under views:, next to the todo view.
+# TRMNL HA capture path: /dashboard-trmnl/overview
+views:
+  - title: Overview
+    path: overview
+    type: panel            # single card, full width, no view padding
+    cards:
+      - type: custom:trmnl-columns-card
+        height: 480        # the TRMNL OG screen
+        columns:
+          # Left: temperature, humidity and CO2 for every area with sensors.
+          - cards:
+              - type: custom:trmnl-climate-card
+                exclude_areas:       # area names or IDs
+                  - Meterkast
+                  - Technical room
+                # co2_threshold: 1000  # ppm; at or above it the value is white on black
+          # Middle: upcoming events, and parcels below them while there are any.
+          - cards:
+              - type: custom:trmnl-agenda-card
+                entities:            # leave out to use every calendar except Todoist's
+                  - calendar.family
+                  - calendar.work
+                # days: 3            # today and the next 2 days
+              - type: custom:trmnl-parcels-card
+                # entity: sensor.parcel_tracker_active_parcels
+                # max_items: 5
+          # Right: tasks due today and overdue.
+          - cards:
+              - type: custom:trmnl-todoist-mini-card
+                entity: sensor.todoist_due

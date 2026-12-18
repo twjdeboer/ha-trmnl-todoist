@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>TRMNL dashboard cards render harness</title>
+<style>html, body { margin: 0; background: #fff; width: 800px; height: 480px; overflow: hidden; }</style>
+<script src="../../custom_components/trmnl_todoist/frontend/trmnl-todoist-card.js"></script>
+</head>
+<body>
+<script>
+// Mock Home Assistant for the dashboard cards. The page clock is fixed by render.py
+// at 2026-12-18 08:40 Europe/Amsterdam (07:40 UTC) and the browser runs in UTC.
+// Query string:
+//   ?parcels=some|none|many   ?climate=full|nosensors   ?agenda=full|empty|fail
+//   &cfg=<url-encoded JSON card config>  (default: the three-column dashboard)
+const params = new URLSearchParams(location.search);
+
+// ---- climate: 13 rooms, 2 technical rooms to exclude ----
+const rooms = [
+  ["living_room", "Living room", [21.2, 21.6], 48, 720],
+  ["kitchen", "Kitchen", [20.4], 55, null],
+  ["dining_room", "Dining room", [20.9], 50, null],
+  ["hallway", "Hallway", [18.1], 52, null],
+  ["office", "Office", [21.8], 41, 1000],
+  ["bedroom", "Bedroom", [18.6], 58, 1240],
+  ["kids_room", "Kids room", [19.4], 54, 860],
+  ["guest_room", "Guest room", [17.2], 49, null],
+  ["bathroom", "Bathroom", [22.5], 71, null],
+  ["attic", "Attic", ["unavailable"], 60, null],
+  ["laundry", "Laundry room", [19.0], 66, null],
+  ["garage", "Garage", [9.6], 74, null],
+  ["conservatory", "Conservatory with a very long name", [15.3], 63, 540],
+  ["meterkast", "Meterkast", [24.1], 35, null],
+  ["technical", "Technical room", [26.0], 30, null],
+];
+const areas = {}, devices = {}, entities = {}, states = {};
+const sensor = (eid, dc, value, unit, extra = {}) => {
+  states[eid] = { entity_id: eid, state: String(value), attributes: { device_class: dc, unit_of_measurement: unit } };
+  entities[eid] = { entity_id: eid, platform: "mqtt", ...extra };
+};
+if (params.get("climate") !== "nosensors") {
+  rooms.forEach(([id, name, temps, hum, co2], i) => {
+    areas[id] = { area_id: id, name };
+    // Half the rooms have their sensors on a device in the area, half on the entity itself.
+    const viaDevice = i % 2 === 0;
+    const dev = `dev_${id}`;
+    if (viaDevice) devices[dev] = { id: dev, area_id: id, name: `${name} sensor` };
+    const loc = viaDevice ? { device_id: dev } : { area_id: id };
+    temps.forEach((t, j) => sensor(`sensor.${id}_temperature_${j}`, "temperature", t, "°C", loc));
+    sensor(`sensor.${id}_humidity`, "humidity", hum, "%", loc);
+    if (co2 !== null) sensor(`sensor.${id}_co2`, "carbon_dioxide", co2, "ppm", loc);
+  });
+  // Must be ignored: a diagnostic sensor and a hidden one, both in the kitchen.
+  sensor("sensor.kitchen_plug_device_temperature", "temperature", 45, "°C", { area_id: "kitchen", entity_category: "diagnostic" });
+  sensor("sensor.kitchen_hidden_temperature", "temperature", 99, "°C", { area_id: "kitchen", hidden: true });
+}
+
+// ---- calendars: times in UTC; Amsterdam is UTC+1 ----
+const timed = (summary, start, end) => ({ summary, start: { dateTime: start }, end: { dateTime: end } });
+const allDay = (summary, start, end) => ({ summary, start: { date: start }, end: { date: end } });
+const calendars = {
+  "calendar.family": [
+    timed("Dentist (ended)", "2026-12-18T07:00:00Z", "2026-12-18T07:30:00Z"),
+    timed("School run (under way)", "2026-12-18T07:30:00Z", "2026-12-18T08:00:00Z"),
+    timed("Standup", "2026-12-18T08:30:00Z", "2026-12-18T09:00:00Z"),
+    allDay("Work from home", "2026-12-18", "2026-12-19"),
+    allDay("Holiday Anna", "2026-12-17", "2026-12-20"),
+    timed("Football training", "2026-12-18T17:30:00Z", "2026-12-18T19:00:00Z"),
+    timed("Night ferry (00:30 local, tomorrow)", "2026-12-18T23:30:00Z", "2026-12-19T01:00:00Z"),
+    allDay("Christmas market", "2026-12-19", "2026-12-20"),
+    timed("Haircut", "2026-12-19T09:00:00Z", "2026-12-19T09:30:00Z"),
+    timed("Dinner at Anna's", "2026-12-20T18:00:00Z", "2026-12-20T21:00:00Z"),
+    timed("Too far ahead", "2026-12-21T10:00:00Z", "2026-12-21T11:00:00Z"),
+  ],
+  "calendar.work": [
+    timed("Team lunch", "2026-12-18T11:00:00Z", "2026-12-18T12:00:00Z"),
+    timed("Quarterly review with a very long title that does not fit", "2026-12-18T14:00:00Z", "2026-12-18T15:30:00Z"),
+  ],
+  "calendar.todoist_inbox": [allDay("Todoist task (must not show)", "2026-12-18", "2026-12-19")],
+};
+for (const eid of Object.keys(calendars)) {
+  states[eid] = { entity_id: eid, state: "off", attributes: {} };
+  entities[eid] = { entity_id: eid, platform: eid.includes("todoist") ? "todoist" : "local_calendar" };
+}
+const agendaMode = params.get("agenda") || "full";
+async function callApi(method, path) {
+  const m = /^calendars\/([^?]+)\?start=([^&]+)&end=(.+)$/.exec(path);
+  if (method !== "GET" || !m) throw new Error(`unexpected ${method} ${path}`);
+  if (agendaMode === "fail") throw new Error("calendar down");
+  if (agendaMode === "empty") return [];
+  const [start, end] = [new Date(decodeURIComponent(m[2])), new Date(decodeURIComponent(m[3]))];
+  // Like Home Assistant: events overlapping [start, end).
+  return (calendars[m[1]] || []).filter((ev) => {
+    const s = new Date(ev.start.dateTime || `${ev.start.date}T00:00:00+01:00`);
+    const e = new Date(ev.end.dateTime || `${ev.end.date}T00:00:00+01:00`);
+    return s < end && e > start;
+  });
+}
+
+// ---- parcels (Parcel Tracker format, sorted as it sorts them) ----
+const parcel = (sender, carrier, status, expected = "", eta = "") => ({ id: sender, sender, carrier, status, expected, eta });
+const parcelSets = {
+  none: [],
+  some: [
+    parcel("Example Shop", "PostNL", "point"),
+    parcel("Example Tools", "DHL", "out", "2026-12-18", "Delivery today 11:00-15:00"),
+    parcel("Example Lamps", "DPD", "transit", "2026-12-19"),
+  ],
+  many: [
+    parcel("Example Shop", "PostNL", "point"),
+    parcel("Example Tools", "DHL", "out", "2026-12-18", "11:00-15:00"),
+    parcel("Example Electronics", "UPS", "out", "2026-12-18", "by end of day"),
+    parcel("Marketplace (cables)", "Cainiao", "problem"),
+    parcel("Example Lamps", "DPD", "transit", "2026-12-22"),
+    parcel("Bookshop", "PostNL", "info"),
+    parcel("Garden centre", "DHL", "new"),
+  ],
+};
+const parcels = parcelSets[params.get("parcels") || "some"];
+states["sensor.parcel_tracker_active_parcels"] = { state: String(parcels.length), attributes: { parcels } };
+
+// ---- todo (sensor.todoist_due) ----
+const todo = (summary, over) => ({ summary, project: "Home", time: "", days: over ? 2 : 0, dl_days: null, priority: 4, over });
+const overdue = ["Replace sealant around bathroom window", "File Q3 receipts", "Book winter tyre swap"].map((s) => todo(s, true));
+const today = ["Call garage", "Standup notes", "Cover the raised beds", "Take out paper recycling", "Process inbox",
+  "Order birthday present", "Water the plants", "Fix bike light", "Pay the plumber", "Return library books",
+  "Plan weekend", "Clean the gutters", "Back up laptop", "Send photos to grandma", "Defrost freezer",
+  "Book train tickets", "Call the bank", "Charge the drill"].map((s) => todo(s, false));
+states["sensor.todoist_due"] = { state: "21", attributes: { overdue, today, overdue_count: 3, today_count: 18 } };
+
+const hass = { states, areas, devices, entities, callApi, config: { time_zone: "Europe/Amsterdam" } };
+const dashboard = {
+  type: "custom:trmnl-columns-card",
+  columns: [
+    { cards: [{ type: "custom:trmnl-climate-card", exclude_areas: ["meterkast", "Technical room"] }] },
+    { cards: [{ type: "custom:trmnl-agenda-card" }, { type: "custom:trmnl-parcels-card" }] },
+    { cards: [{ type: "custom:trmnl-todoist-mini-card", entity: "sensor.todoist_due" }] },
+  ],
+};
+const cfg = params.get("cfg") ? JSON.parse(params.get("cfg")) : dashboard;
+const card = document.createElement(cfg.type.replace("custom:", ""));
+card.setConfig(cfg);
+const slot = document.createElement("div");
+slot.id = "slot";
+if (params.get("w")) slot.style.width = `${params.get("w")}px`;
+if (params.get("h")) slot.style.height = `${params.get("h")}px`;
+slot.append(card);
+document.body.append(slot);
+card.hass = hass;
+</script>
+</body>
+</html>

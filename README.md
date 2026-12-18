@@ -14,6 +14,7 @@ Home Assistant integration that shows every Todoist task due today or overdue, a
 - Configurable number of rows (fixed, or from an `input_number`), `+N more` when truncated.
 - Pure black and white, whole-pixel borders, emoji stripped, Todoist markdown flattened.
 - A compact mini card for a quarter or a column of the screen, next to other information.
+- Cards for a three-column overview screen: climate per room with CO₂, upcoming calendar events, and parcels from [Parcel Tracker](https://github.com/twjdeboer/ha-parceltracker).
 - One install through HACS: set up from the UI, no YAML, reuses your Todoist integration's token, cards loaded automatically.
 
 ## How it works
@@ -52,7 +53,9 @@ Upgrading from 1.x? Follow [Upgrading from 1.x](#upgrading-from-1x) first.
 
 4. **Dashboard**: create a dashboard with URL `dashboard-trmnl`, hide it from the sidebar, and paste `dashboards/trmnl-dashboard.yaml` into its raw configuration editor.
 
-5. **TRMNL HA app**: capture `/dashboard-trmnl/todo` with the TRMNL OG preset or viewport `800x480`, palette `bw`, dither method `none`, zoom `1`. The card is already pure black and white, so dithering only adds speckle around the text.
+   For the three-column overview, add the view in `dashboards/trmnl-overview.yaml` to the same dashboard; see [Overview dashboard](#overview-dashboard).
+
+5. **TRMNL HA app**: capture `/dashboard-trmnl/todo` (or `/dashboard-trmnl/overview`) with the TRMNL OG preset or viewport `800x480`, palette `bw`, dither method `none`, zoom `1`. The card is already pure black and white, so dithering only adds speckle around the text.
 
 To change the token later: Settings → Devices & services → TRMNL Todoist → ⋮ → Reconfigure.
 
@@ -142,6 +145,109 @@ The slot needs a height for this: a sections view with a set card height, a grid
 | Small ◆ after the name | Deadline today or passed |
 | `+5` and short names | Tasks that didn't fit, in the same order |
 
+## Overview dashboard
+
+![Overview dashboard, 1-bit render at 800×480](https://raw.githubusercontent.com/twjdeboer/ha-trmnl-todoist/main/docs/preview-dashboard-1bit.png)
+
+A full TRMNL screen in three columns: climate per room on the left, upcoming events and parcels in the middle, and the mini card on the right. Four more cards make it up, in the same file as the Todoist cards, so there is nothing extra to install. Copy the view in [`dashboards/trmnl-overview.yaml`](dashboards/trmnl-overview.yaml) into the TRMNL dashboard and capture `/dashboard-trmnl/overview`.
+
+Each card fills the height it gets and spreads or trims its rows to fit, like the mini card. Each also works on its own, in any slot with a height.
+
+### Columns card
+
+Puts cards side by side at an exact height, with a black rule between the columns. In each column one card fills the height that the other cards leave; the other cards take the height of their content.
+
+```yaml
+type: custom:trmnl-columns-card
+columns:
+  - cards: [{ type: custom:trmnl-climate-card }]
+  - cards: [{ type: custom:trmnl-agenda-card }, { type: custom:trmnl-parcels-card }]
+  - cards: [{ type: custom:trmnl-todoist-mini-card, entity: sensor.todoist_due }]
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `columns` | *required* | List of columns, each `{ cards: [...] }`. |
+| `columns[].fill` | `0` | Position (from 0) of the card that fills the column's spare height. |
+| `columns[].width` | `1` | Relative width: `2` is twice as wide as a column with `1`. |
+| `height` | `480` | Height in px, or `auto` to fill the slot. |
+| `line` | `2` | Width in px of the rule between columns; `0` for none. |
+
+Cards of any type work in a column. The cards in this repository fit their rows to the space they get.
+
+### Climate card
+
+Temperature, humidity and CO₂ for each room. Rooms are Home Assistant areas: the card finds every temperature, humidity and CO₂ sensor (by device class) assigned to an area, directly or through its device. If a room has two sensors of one kind, the card shows their average. Hidden sensors and diagnostic or configuration sensors are skipped. The CO₂ column only appears when at least one room has a CO₂ sensor.
+
+```yaml
+type: custom:trmnl-climate-card
+exclude_areas:
+  - Meterkast
+  - Technical room
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `exclude_areas` | `[]` | Areas to leave out, by name or area ID (not case-sensitive). |
+| `areas` | all | Show only these areas, in this order, by name or area ID. |
+| `exclude_entities` | `[]` | Sensors to ignore, by entity ID. |
+| `co2_threshold` | `1000` | ppm. At or above it, the value is shown white on black. |
+| `title` | `Climate` | Header text. |
+| `show_header` | `true` | Hide the header with `false`. |
+| `font_size` | `16` | Base size in px. |
+| `height` | `auto` | `auto` fills the slot, or a fixed height in px. |
+
+Rooms are sorted by name, unless `areas` sets the order. A dash means the sensor is unavailable. When there are more rooms than rows, the last row lists the rest.
+
+### Agenda card
+
+Upcoming events from your calendars, grouped under day headers: today, tomorrow, then the date. Finished events drop off. An event that is under way shows `now`; all-day events come first in their day. Times are in Home Assistant's time zone.
+
+```yaml
+type: custom:trmnl-agenda-card
+entities:
+  - calendar.family
+  - calendar.work
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entities` | all | Calendars to show. Left out: every calendar except the Todoist integration's, whose tasks are in the Todo column already. |
+| `exclude_entities` | `[]` | Calendars to leave out when `entities` is not set. |
+| `days` | `3` | Days to show, starting today. |
+| `refresh_interval` | `300` | Seconds between calendar fetches (at least 60). The list itself updates every minute. |
+| `empty_text` | `Nothing planned` | Shown when there are no events. |
+| `title` | `Agenda` | Header text. |
+| `show_header` | `true` | Hide the header with `false`. |
+| `font_size` | `16` | Base size in px. |
+| `height` | `auto` | `auto` fills the slot, or a fixed height in px. |
+
+When there are more events than rows, the last row lists the rest. *Calendar unavailable* means no calendar could be read.
+
+### Parcels card
+
+Active parcels from the [Parcel Tracker](https://github.com/twjdeboer/ha-parceltracker) integration, most urgent first, as that integration sorts them. The card is only as tall as its rows, and disappears when no parcels are on the way, so the card above it in the column gets the space.
+
+```yaml
+type: custom:trmnl-parcels-card
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `entity` | `sensor.parcel_tracker_active_parcels` | Parcel Tracker's active-parcels sensor. |
+| `max_items` | `5` | Rows at most; the last one lists the rest when there are more. |
+| `title` | `Parcels` | Header text; the count is on the right. |
+| `show_header` | `true` | Hide the header with `false`. |
+| `font_size` | `16` | Base size in px. |
+
+| Right-hand label | Meaning |
+| --- | --- |
+| White-on-black `Pick up` | Waiting at a pickup point |
+| White-on-black `Problem` | Delivery problem |
+| `11:00–15:00` | Out for delivery, in this time window (`Today` without one) |
+| `Tmrw`, `Mon 21 Dec` | Expected day |
+| `New`, `Label`, `Transit` | Status, when no day is known |
+
 ## Sensor
 
 `sensor.todoist_due`: state is the total due today plus overdue; unavailable when no Todoist to-do lists respond. The task lists aren't recorded in the history database.
@@ -186,6 +292,7 @@ python3 tests/render/render.py --docs  # also refreshes docs/preview-*.png
 - `custom_components/trmnl_todoist/logic.py` holds the date, deadline and priority logic, with no Home Assistant imports; `tests/test_logic.py` tests it on its own.
 - `tests/test_integration.py` runs the integration in Home Assistant's test harness: setup flow, sensor, API errors and paging, cards, the 1.x repair notice.
 - The cards are `custom_components/trmnl_todoist/frontend/trmnl-todoist-card.js`; `tests/render/` renders them in headless Chromium and thresholds the result to 1-bit.
+- `tests/render/dashboard.html` is a stand-in for Home Assistant with 15 areas, calendars, parcels and tasks; `render.py` renders the overview cards on it in UTC, with Home Assistant set to Europe/Amsterdam, to check the time zone handling.
 
 ### Releasing
 

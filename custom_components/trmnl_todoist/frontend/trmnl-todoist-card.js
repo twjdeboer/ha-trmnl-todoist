@@ -1,5 +1,5 @@
 /*
- * trmnl-todoist-card  v2.0.0
+ * trmnl-todoist-card  v2.1.0
  * Todoist tasks due today + overdue, for 1-bit e-ink (TRMNL OG, 800x480).
  * Two cards: trmnl-todoist-card (full screen, below) and trmnl-todoist-mini-card
  * (part of a screen, further down this file).
@@ -21,6 +21,9 @@
  * strip_emoji: true                 # emoji dither to noise on 1-bit panels
  * empty_text: All caught up         # shown when nothing is due
  */
+// Everything below is defined by defineTrmnlCards(), called at the end of this file.
+// The body is not indented, to keep the history of the cards readable.
+function defineTrmnlCards() {
 const CARD_TAG = "trmnl-todoist-card";
 const LIMIT_MAX = 50;
 
@@ -478,3 +481,708 @@ if (!window.customCards.some((x) => x.type === MINI_TAG)) {
     description: "Compact Todoist list for a quarter of a TRMNL screen",
   });
 }
+
+/* ==========================================================================
+ * Dashboard cards: columns layout, climate, agenda, parcels.
+ * Same 1-bit style as the mini card. Each card fits its rows to the height of
+ * its slot, like the mini card, except the parcels card, which is as tall as
+ * its rows and disappears when there are no parcels.
+ * ========================================================================== */
+
+const TILE_STYLE = `
+  :host { display: block; height: 100%; overflow: hidden; }
+  :host([natural]) { height: auto; }
+  :host([hidden]) { display: none; }
+  ha-card {
+    display: block; height: 100%; overflow: hidden;
+    background: #fff; color: #000;
+    border: none; border-radius: 0; box-shadow: none;
+  }
+  .wrap {
+    font-family: var(--ha-font-family-body, Roboto, "Helvetica Neue", Arial, sans-serif);
+    font-size: var(--fs); line-height: 1;
+    height: var(--h); overflow: hidden; box-sizing: border-box;
+    background: #fff; color: #000;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: .5em;
+    height: var(--hh); box-sizing: border-box; padding: 0 6px; border-bottom: 2px solid #000;
+  }
+  h1 { margin: 0; font-size: .9em; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .n { font-size: .85em; font-weight: 800; font-variant-numeric: tabular-nums; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: center; gap: 6px;
+    height: var(--rh); box-sizing: border-box; padding: 0 6px; border-bottom: 1px solid #000;
+  }
+  li:last-child { border-bottom: none; }
+  .t { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .v { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .inv { background: #000; color: #fff; padding: 1px 4px; font-weight: 800; }
+  .rest .cnt { flex: none; padding: 2px 4px; background: #000; color: #fff; font-size: .8em; font-weight: 800; }
+  .rest .t { font-size: .82em; }
+  .msg { padding: 1em 6px; text-align: center; font-weight: 700; }
+`;
+
+/** Base for cards that fit rows to their slot's height (see the mini card). */
+class TrmnlTile extends HTMLElement {
+  static defaults = {};
+
+  setConfig(config) {
+    if (!config) throw new Error("Invalid configuration");
+    this._validate(config);
+    if (config.height !== undefined && config.height !== "auto" && !(Number(config.height) > 0)) {
+      throw new Error("height must be auto or a number of px");
+    }
+    this._config = { height: "auto", font_size: 16, show_header: true, ...this.constructor.defaults, ...config };
+    if (!this.shadowRoot) {
+      const root = this.attachShadow({ mode: "open" });
+      const style = document.createElement("style");
+      style.textContent = TILE_STYLE + (this.constructor.extraStyle || "");
+      this._card = document.createElement("ha-card");
+      root.append(style, this._card);
+    }
+    this._sig = null;
+    this._configChanged?.();
+    if (this._hass) this._render();
+  }
+
+  _validate() {}
+
+  connectedCallback() {
+    this._ro = this._ro || new ResizeObserver(() => {
+      const h = Math.round(this.getBoundingClientRect().height);
+      if (h > 0 && h !== this._slotH) {
+        this._slotH = h;
+        if (this._hass && this._config?.height === "auto" && !this.hasAttribute("natural")) this._render();
+      }
+    });
+    this._ro.observe(this);
+  }
+
+  disconnectedCallback() {
+    this._ro?.disconnect();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this._config) return;
+    const sig = this._signature(hass);
+    if (this._sig && sig.length === this._sig.length && sig.every((x, i) => x === this._sig[i])) return;
+    this._sig = sig;
+    this._render();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  /** Values whose change needs a re-render (compared by identity). */
+  _signature() {
+    return [];
+  }
+
+  getCardSize() {
+    return Math.ceil((Number(this._config?.height) || 240) / 50);
+  }
+
+  getGridOptions() {
+    return { columns: 6, min_columns: 3 };
+  }
+
+  /**
+   * Whole-pixel geometry: header height, and rows that fit the slot.
+   * rowsWanted: exactly that many rows (natural height). spreadOver: fill the slot
+   * with that many rows when they fit, up to twice the normal row height.
+   */
+  _frame(rowsWanted, spreadOver) {
+    const c = this._config;
+    const fs = Math.max(Number(c.font_size) || 16, 8);
+    const hh = c.show_header ? Math.round(fs * 1.4) : 0;
+    const minRh = Math.round(fs * 1.4);
+    let height;
+    if (rowsWanted !== undefined) {
+      height = hh + Math.max(rowsWanted, 0) * minRh;
+    } else {
+      const wanted = c.height === "auto" ? this._slotH || 240 : Number(c.height);
+      height = Math.max(Math.floor(wanted), hh + minRh);
+    }
+    const rows = Math.max(Math.floor((height - hh) / minRh), 1);
+    let rh = rowsWanted !== undefined ? minRh : Math.floor((height - hh) / rows);
+    if (spreadOver && spreadOver <= rows) rh = Math.min(Math.floor((height - hh) / spreadOver), minRh * 2);
+    const wrap = el("div", "wrap");
+    for (const [k, v] of [["fs", fs], ["h", height], ["hh", hh], ["rh", rh]]) {
+      wrap.style.setProperty(`--${k}`, `${v}px`);
+    }
+    this._card.replaceChildren(wrap);
+    return { wrap, rows, fs };
+  }
+
+  _header(wrap, title, right) {
+    if (!this._config.show_header) return;
+    const h = el("header");
+    h.append(el("h1", null, title));
+    if (right) h.append(right);
+    wrap.append(h);
+  }
+
+  /** Last row: "+N" and the start of the remaining names. */
+  _restRow(count, names) {
+    const li = el("li", "rest");
+    li.append(el("span", "cnt", `+${count}`), el("span", "t", names.map((n) => shortTitle(n)).join(" · ") || "more"));
+    return li;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Time helpers. Everything is shown in Home Assistant's timezone, not the
+ * browser's: the TRMNL screenshot browser may run in UTC.
+ * ------------------------------------------------------------------------ */
+
+function haTimeZone(hass) {
+  return hass?.config?.time_zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** "YYYY-MM-DD" of an instant in a timezone. */
+function dayKey(date, tz) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })
+    .format(date);
+}
+
+function addDays(key, n) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+function hhmm(date, tz) {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .format(date);
+}
+
+/** "Today", "Tomorrow" or "Fri 20 Dec" for a day key, relative to today's key. */
+function dayLabel(key, todayKey, short = false) {
+  if (key === todayKey) return "Today";
+  if (key === addDays(todayKey, 1)) return short ? "Tmrw" : "Tomorrow";
+  const [y, m, d] = key.split("-").map(Number);
+  const opts = short ? { weekday: "short", day: "numeric" } : { weekday: "short", day: "numeric", month: "short" };
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", ...opts }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}
+
+/* --------------------------------------------------------------------------
+ * trmnl-columns-card: side-by-side columns at exact pixel sizes, with a black
+ * line between them. In each column one card (fill, default the first) takes
+ * the height the others leave.
+ * ------------------------------------------------------------------------ */
+const COLUMNS_TAG = "trmnl-columns-card";
+
+const COLUMNS_STYLE = `
+  :host { display: block; }
+  .cols { display: flex; background: #fff; overflow: hidden; height: var(--h); }
+  .col { flex: var(--w) 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .col + .col { border-left: var(--line) solid #000; }
+  .cell { flex: none; min-height: 0; }
+  .cell.fill { flex: 1 1 0; }
+  .cell > * { display: block; height: 100%; }
+`;
+
+class TrmnlColumnsCard extends HTMLElement {
+  setConfig(config) {
+    if (!config || !Array.isArray(config.columns) || !config.columns.length) {
+      throw new Error("columns is required: a list of { cards: [...] }");
+    }
+    for (const col of config.columns) {
+      if (!col || !Array.isArray(col.cards) || !col.cards.length) {
+        throw new Error("each column needs cards: [...]");
+      }
+    }
+    this._config = { height: 480, line: 2, ...config };
+    if (!this.shadowRoot) {
+      const root = this.attachShadow({ mode: "open" });
+      const style = document.createElement("style");
+      style.textContent = COLUMNS_STYLE;
+      this._root = el("div", "cols");
+      root.append(style, this._root);
+    }
+    this._build();
+  }
+
+  _build() {
+    const c = this._config;
+    const h = c.height === "auto" ? "100%" : `${Number(c.height) || 480}px`;
+    this._root.style.setProperty("--h", h);
+    this._root.style.setProperty("--line", `${Math.max(Number(c.line) || 0, 0)}px`);
+    this._children = [];
+    const cols = c.columns.map((col) => {
+      const colEl = el("div", "col");
+      colEl.style.setProperty("--w", String(Number(col.width) || 1));
+      const fill = Number.isInteger(col.fill) ? col.fill : 0;
+      col.cards.forEach((cardConfig, i) => {
+        const cell = el("div", i === fill ? "cell fill" : "cell");
+        const child = this._createCard(cardConfig);
+        if (i !== fill) child.setAttribute("natural", "");
+        cell.append(child);
+        colEl.append(cell);
+        this._children.push(child);
+      });
+      return colEl;
+    });
+    this._root.replaceChildren(...cols);
+    if (this._hass) this.hass = this._hass;
+  }
+
+  _createCard(cardConfig) {
+    const type = String(cardConfig?.type || "");
+    if (type.startsWith("custom:")) {
+      const tag = type.slice(7);
+      const card = document.createElement(tag);
+      const init = () => {
+        try {
+          card.setConfig(cardConfig);
+        } catch (err) {
+          card.replaceWith(this._error(err.message, cardConfig));
+        }
+        if (this._hass) card.hass = this._hass;
+      };
+      if (customElements.get(tag)) init();
+      else customElements.whenDefined(tag).then(init);
+      return card;
+    }
+    // Built-in cards come from Home Assistant's card helpers.
+    const holder = el("div");
+    (window.loadCardHelpers ? window.loadCardHelpers() : Promise.reject(new Error("no card helpers")))
+      .then((helpers) => {
+        const card = helpers.createCardElement(cardConfig);
+        if (this._hass) card.hass = this._hass;
+        this._children = this._children.map((x) => (x === holder ? card : x));
+        holder.replaceWith(card);
+      })
+      .catch((err) => holder.replaceWith(this._error(err.message, cardConfig)));
+    return holder;
+  }
+
+  _error(message, cardConfig) {
+    return el("div", null, `Card error (${cardConfig?.type}): ${message}`);
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    for (const child of this._children || []) {
+      if (child.tagName !== "DIV") child.hass = hass;
+    }
+  }
+
+  getCardSize() {
+    return Math.ceil((Number(this._config?.height) || 480) / 50);
+  }
+
+  getGridOptions() {
+    return { columns: "full" };
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * trmnl-climate-card: temperature, humidity and CO2 per room. Rooms are Home
+ * Assistant areas; sensors are found by device class on the area or on a
+ * device in it. Several sensors of one kind in a room are averaged. CO2 at or
+ * above co2_threshold is shown white on black.
+ * ------------------------------------------------------------------------ */
+const CLIMATE_TAG = "trmnl-climate-card";
+const CLIMATE_KINDS = { temperature: "t", humidity: "h", carbon_dioxide: "c" };
+
+class TrmnlClimateCard extends TrmnlTile {
+  static defaults = { title: "Climate", co2_threshold: 1000, exclude_areas: [], exclude_entities: [] };
+
+  // Rows and the header share one grid in px, so the labels sit over their values.
+  static extraStyle = `
+    li, header.grid {
+      display: grid; grid-template-columns: minmax(0, 1fr) var(--tw) var(--hw) var(--cw); column-gap: 8px;
+    }
+    header.grid .lbl { font-size: .62em; font-weight: 800; letter-spacing: .04em; text-align: right; }
+    li.rest { display: flex; }
+    .v.c { justify-self: end; }
+  `;
+
+  static getStubConfig() {
+    return { exclude_areas: [] };
+  }
+
+  _validate(config) {
+    for (const key of ["areas", "exclude_areas", "exclude_entities"]) {
+      if (config[key] !== undefined && !Array.isArray(config[key])) throw new Error(`${key} must be a list`);
+    }
+  }
+
+  _configChanged() {
+    this._roomsFor = null;
+  }
+
+  /** Rooms and their sensor entity ids; recomputed when the registries change. */
+  _rooms(hass) {
+    const key = [hass.areas, hass.devices, hass.entities];
+    if (this._roomsFor && this._roomsFor.every((x, i) => x === key[i])) return this._roomsCache;
+    const c = this._config;
+    const norm = (s) => String(s).trim().toLowerCase();
+    const areas = hass.areas || {};
+    const excluded = new Set(c.exclude_areas.map(norm));
+    const skipEntity = new Set(c.exclude_entities);
+    const byArea = new Map();
+    for (const [eid, e] of Object.entries(hass.entities || {})) {
+      if (!eid.startsWith("sensor.") || e.hidden || e.entity_category || skipEntity.has(eid)) continue;
+      const areaId = e.area_id || hass.devices?.[e.device_id]?.area_id;
+      const kind = CLIMATE_KINDS[hass.states[eid]?.attributes?.device_class];
+      if (!areaId || !kind) continue;
+      if (!byArea.has(areaId)) byArea.set(areaId, { t: [], h: [], c: [] });
+      byArea.get(areaId)[kind].push(eid);
+    }
+    let rooms = [...byArea.entries()]
+      .filter(([id]) => areas[id])
+      .map(([id, sensors]) => ({ id, name: areas[id].name || id, ...sensors }))
+      .filter((r) => !excluded.has(norm(r.id)) && !excluded.has(norm(r.name)));
+    if (c.areas) {
+      const order = c.areas.map(norm);
+      const pos = (r) => {
+        const i = order.findIndex((o) => o === norm(r.id) || o === norm(r.name));
+        return i < 0 ? Infinity : i;
+      };
+      rooms = rooms.filter((r) => pos(r) !== Infinity).sort((a, b) => pos(a) - pos(b));
+    } else {
+      rooms.sort((a, b) => a.name.localeCompare(b.name));
+    }
+    this._roomsFor = key;
+    this._roomsCache = rooms;
+    return rooms;
+  }
+
+  _signature(hass) {
+    const rooms = this._rooms(hass);
+    return [...rooms.flatMap((r) => [...r.t, ...r.h, ...r.c].map((eid) => hass.states[eid])), ...this._roomsFor];
+  }
+
+  _avg(eids) {
+    const vals = eids.map((eid) => parseFloat(this._hass.states[eid]?.state)).filter(Number.isFinite);
+    return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  }
+
+  _render() {
+    const c = this._config;
+    const rooms = this._rooms(this._hass);
+    const { wrap, rows, fs } = this._frame(undefined, rooms.length);
+    const hasCo2 = rooms.some((r) => r.c.length);
+    wrap.style.setProperty("--tw", `${Math.round(fs * 2.8)}px`);
+    wrap.style.setProperty("--hw", `${Math.round(fs * 1.6)}px`);
+    wrap.style.setProperty("--cw", hasCo2 ? `${Math.round(fs * 3.0)}px` : "0px");
+    if (c.show_header) {
+      const unit = rooms.flatMap((r) => r.t).map((eid) => this._hass.states[eid]?.attributes?.unit_of_measurement)
+        .find(Boolean) || "°C";
+      const h = el("header", "grid");
+      h.append(el("h1", null, c.title), el("span", "lbl", unit), el("span", "lbl", "%"),
+        el("span", "lbl", hasCo2 ? "CO₂" : ""));
+      wrap.append(h);
+    }
+    if (!rooms.length) {
+      wrap.append(el("div", "msg", "No rooms with climate sensors"));
+      return;
+    }
+    const ul = el("ul");
+    const full = rooms.length <= rows ? rooms.length : rows - 1;
+    for (const r of rooms.slice(0, full)) {
+      const t = this._avg(r.t);
+      const h = this._avg(r.h);
+      const co2 = this._avg(r.c);
+      const li = el("li");
+      const co2El = el("span", "v c", co2 === null ? "" : String(Math.round(co2)));
+      if (co2 !== null && co2 >= Number(c.co2_threshold)) co2El.classList.add("inv");
+      li.append(
+        el("span", "t", r.name),
+        el("span", "v", t === null ? (r.t.length ? "–" : "") : `${t.toFixed(1)}°`),
+        el("span", "v", h === null ? (r.h.length ? "–" : "") : String(Math.round(h))),
+        co2El,
+      );
+      ul.append(li);
+    }
+    if (full < rooms.length) ul.append(this._restRow(rooms.length - full, rooms.slice(full).map((r) => r.name)));
+    wrap.append(ul);
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * trmnl-agenda-card: calendar events from now until the end of `days` days,
+ * grouped by day. Events that have ended drop off. Without `entities`, all
+ * calendars except Todoist's (its tasks are on the todo cards already).
+ * ------------------------------------------------------------------------ */
+const AGENDA_TAG = "trmnl-agenda-card";
+
+class TrmnlAgendaCard extends TrmnlTile {
+  static defaults = {
+    title: "Agenda", days: 3, refresh_interval: 300, empty_text: "Nothing planned", exclude_entities: [],
+  };
+
+  static extraStyle = `
+    .day { height: var(--rh); box-sizing: border-box; display: flex; align-items: flex-end; padding: 0 6px 2px;
+           font-size: .72em; font-weight: 800; text-transform: uppercase; letter-spacing: .08em;
+           border-bottom: 2px solid #000; }
+    .when { flex: none; width: calc(var(--fs) * 2.9); font-size: .85em; font-weight: 800;
+            font-variant-numeric: tabular-nums; }
+    .when.small { font-size: .6em; letter-spacing: .02em; white-space: nowrap; }
+  `;
+
+  static getStubConfig() {
+    return {};
+  }
+
+  _validate(config) {
+    if (config.entities !== undefined && !Array.isArray(config.entities)) throw new Error("entities must be a list");
+    if (config.days !== undefined && !(Number(config.days) >= 1)) throw new Error("days must be 1 or more");
+  }
+
+  _configChanged() {
+    this._events = null;
+    this._loaded = false;
+    this._fetching = null;
+    if (this.isConnected && this._hass) this._fetch();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    // Refetch every refresh_interval; re-render every minute so ended events drop off.
+    this._timers = [
+      setInterval(() => this._fetch(), Math.max(Number(this._config?.refresh_interval) || 300, 60) * 1000),
+      setInterval(() => this._hass && this._render(), 60 * 1000),
+    ];
+    if (this._hass && this._config && !this._loaded) this._fetch();
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    (this._timers || []).forEach(clearInterval);
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    super.hass = hass;
+    if (first && this._config) this._fetch();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  _signature() {
+    return [this._events];
+  }
+
+  _calendars() {
+    const c = this._config;
+    if (c.entities) return c.entities;
+    const skip = new Set(c.exclude_entities);
+    return Object.keys(this._hass.states).filter(
+      (eid) => eid.startsWith("calendar.") && !skip.has(eid) && this._hass.entities?.[eid]?.platform !== "todoist",
+    );
+  }
+
+  async _fetch() {
+    if (!this._hass || !this._config || this._fetching) return;
+    const now = new Date();
+    const end = new Date(now.getTime() + (Number(this._config.days) + 1) * 86400000);
+    const q = `start=${encodeURIComponent(now.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+    this._fetching = Promise.all(
+      this._calendars().map((eid) =>
+        this._hass.callApi("GET", `calendars/${eid}?${q}`).then(
+          (events) => ({ ok: true, events: Array.isArray(events) ? events : [] }),
+          () => ({ ok: false, events: [] }),
+        ),
+      ),
+    );
+    try {
+      const results = await this._fetching;
+      if (results.length && results.every((r) => !r.ok) && this._loaded) return; // keep the last good list
+      this._failed = results.length > 0 && results.every((r) => !r.ok);
+      this._events = results.flatMap((r) => r.events);
+      this._loaded = true;
+      this._render();
+    } finally {
+      this._fetching = null;
+    }
+  }
+
+  /** Events still to come or under way, with a day key and sort key, in HA's timezone. */
+  _upcoming() {
+    const tz = haTimeZone(this._hass);
+    const now = new Date();
+    const today = dayKey(now, tz);
+    const lastDay = addDays(today, Number(this._config.days) - 1);
+    const out = [];
+    for (const ev of this._events || []) {
+      const s = ev.start || {};
+      const e = ev.end || {};
+      let item;
+      if (s.date) {
+        const endDate = e.date || addDays(s.date, 1); // all-day end is exclusive
+        if (endDate <= today) continue;
+        item = { day: s.date < today ? today : s.date, sort: "", when: "All day", allDay: true };
+      } else if (s.dateTime) {
+        const start = new Date(s.dateTime);
+        const finish = e.dateTime ? new Date(e.dateTime) : start;
+        if (finish <= now) continue;
+        const ongoing = start <= now;
+        item = {
+          day: ongoing ? today : dayKey(start, tz),
+          sort: ongoing ? "00:00" : hhmm(start, tz),
+          when: ongoing ? "now" : hhmm(start, tz),
+          allDay: false,
+        };
+      } else {
+        continue;
+      }
+      if (item.day > lastDay) continue;
+      out.push({ ...item, summary: cleanText(ev.summary, true) || "(no title)" });
+    }
+    out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : Number(b.allDay) - Number(a.allDay)
+      || (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0)));
+    return { items: out, today };
+  }
+
+  _render() {
+    const c = this._config;
+    const { wrap, rows } = this._frame();
+    this._header(wrap, c.title);
+    if (!this._loaded) return;
+    if (this._failed) {
+      wrap.append(el("div", "msg", "Calendar unavailable"));
+      return;
+    }
+    const { items, today } = this._upcoming();
+    if (!items.length) {
+      wrap.append(el("div", "msg", c.empty_text));
+      return;
+    }
+    // Lay out day headers and events within the rows; the last row may summarise the rest.
+    const lines = [];
+    let day = null;
+    for (const it of items) {
+      if (it.day !== day) {
+        lines.push({ head: dayLabel(it.day, today) });
+        day = it.day;
+      }
+      lines.push({ ev: it });
+    }
+    let shown = lines;
+    if (lines.length > rows) {
+      shown = lines.slice(0, rows - 1);
+      while (shown.length && shown[shown.length - 1].head) shown.pop(); // no header without events
+    }
+    const shownEvents = shown.filter((l) => l.ev).length;
+    const ul = el("ul");
+    for (const l of shown) {
+      if (l.head) {
+        ul.append(el("li", "day", l.head));
+        continue;
+      }
+      const li = el("li");
+      li.append(el("span", l.ev.allDay ? "when small" : "when", l.ev.when), el("span", "t", l.ev.summary));
+      ul.append(li);
+    }
+    if (shownEvents < items.length) {
+      ul.append(this._restRow(items.length - shownEvents, items.slice(shownEvents).map((i) => i.summary)));
+    }
+    wrap.append(ul);
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * trmnl-parcels-card: active parcels from the Parcel Tracker integration
+ * (sensor.parcel_tracker_active_parcels, attribute parcels). As tall as its
+ * rows; hidden when there are none.
+ * ------------------------------------------------------------------------ */
+const PARCELS_TAG = "trmnl-parcels-card";
+const PARCEL_SHORT = { new: "New", info: "Label", transit: "Transit", out: "Today", point: "Pick up", problem: "Problem" };
+
+class TrmnlParcelsCard extends TrmnlTile {
+  static defaults = { entity: "sensor.parcel_tracker_active_parcels", title: "Parcels", max_items: 5 };
+
+  // A rule above the title, so it reads as its own section under the agenda.
+  static extraStyle = `
+    .wrap { border-top: 2px solid #000; height: calc(var(--h) + 2px); }
+  `;
+
+  static getStubConfig() {
+    return {};
+  }
+
+  connectedCallback() {
+    this.setAttribute("natural", "");
+    super.connectedCallback();
+  }
+
+  _signature(hass) {
+    return [hass.states[this._config.entity]];
+  }
+
+  /** Right-hand label: pickup and problems inverted, else when it is expected. */
+  _status(p, today) {
+    if (p.status === "point" || p.status === "problem") return { text: PARCEL_SHORT[p.status], inv: true };
+    if (p.status === "out") {
+      const win = /\b(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})\b/.exec(p.eta || "");
+      return { text: win ? `${win[1]}–${win[2]}` : "Today", inv: false };
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(p.expected || "")) return { text: dayLabel(p.expected, today, true), inv: false };
+    return { text: PARCEL_SHORT[p.status] || "", inv: false };
+  }
+
+  _render() {
+    const c = this._config;
+    this.setAttribute("natural", "");
+    const st = this._hass.states[c.entity];
+    const parcels = Array.isArray(st?.attributes?.parcels)
+      ? st.attributes.parcels.filter((p) => p && p.status !== "delivered")
+      : [];
+    if (!parcels.length) {
+      this.hidden = true;
+      this._card.replaceChildren();
+      return;
+    }
+    this.hidden = false;
+    const max = Math.max(Number(c.max_items) || 5, 1);
+    const full = parcels.length <= max ? parcels.length : max - 1;
+    const { wrap } = this._frame(full + (full < parcels.length ? 1 : 0));
+    this._header(wrap, c.title, el("span", "n", String(parcels.length)));
+    const today = dayKey(new Date(), haTimeZone(this._hass));
+    const ul = el("ul");
+    for (const p of parcels.slice(0, full)) {
+      const s = this._status(p, today);
+      const li = el("li");
+      li.append(
+        el("span", "t", cleanText(p.sender || p.carrier || p.id, true) || "Parcel"),
+        el("span", s.inv ? "v inv" : "v", s.text),
+      );
+      ul.append(li);
+    }
+    if (full < parcels.length) {
+      const rest = parcels.slice(full);
+      ul.append(this._restRow(rest.length, rest.map((p) => cleanText(p.sender || p.carrier || "", true) || "?")));
+    }
+    wrap.append(ul);
+  }
+}
+
+for (const [tag, cls, name, description] of [
+  [COLUMNS_TAG, TrmnlColumnsCard, "TRMNL Columns", "Side-by-side columns for a TRMNL screen"],
+  [CLIMATE_TAG, TrmnlClimateCard, "TRMNL Climate", "Temperature, humidity and CO2 per room, 1-bit"],
+  [AGENDA_TAG, TrmnlAgendaCard, "TRMNL Agenda", "Upcoming calendar events, 1-bit"],
+  [PARCELS_TAG, TrmnlParcelsCard, "TRMNL Parcels", "Active parcels from Parcel Tracker, 1-bit"],
+]) {
+  if (!customElements.get(tag)) customElements.define(tag, cls);
+  if (!window.customCards.some((x) => x.type === tag)) window.customCards.push({ type: tag, name, description });
+}
+}
+
+// Home Assistant's frontend loads this file next to its own app code. When the app
+// starts, it may replace window.customElements (and HTMLElement) with a scoped
+// registry polyfill; elements defined before that are invisible to dashboards, and
+// classes declared before it cannot be constructed. So on Home Assistant's own page
+// wait until the app has defined <home-assistant>. Anywhere else, define at once.
+const haLoading = Boolean(window.customPanelJS || document.querySelector("home-assistant"))
+  && !customElements.get("home-assistant");
+if (haLoading) customElements.whenDefined("home-assistant").then(defineTrmnlCards);
+else defineTrmnlCards();
