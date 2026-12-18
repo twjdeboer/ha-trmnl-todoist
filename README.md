@@ -88,6 +88,7 @@ max_items: 10
 | `title` | `Todo` | Header text. |
 | `show_header` | `true` | Hide the header with `false`. |
 | `strip_emoji` | `true` | Emoji dither to noise on 1-bit panels. |
+| `empty_text` | `All caught up` | Shown when nothing is due. |
 
 ### Reading the display
 
@@ -133,6 +134,7 @@ The slot needs a height for this: a sections view with a set card height, a grid
 | `order` | `overdue_first` | `overdue_first` or `today_first`. |
 | `overdue_sort` | `oldest` | `oldest` or `newest` first, within each priority. |
 | `strip_emoji` | `true` | Emoji dither to noise on 1-bit panels. |
+| `empty_text` | `All caught up` | Shown when nothing is due. |
 
 | Element | Meaning |
 | --- | --- |

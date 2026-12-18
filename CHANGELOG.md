@@ -11,6 +11,7 @@ Now a Home Assistant integration, installed with HACS as type **Integration**. I
 - Deadlines and priorities for up to 2,000 tasks (was 200): the API's pages are followed.
 - A repair notice appears while the 1.x sensor is still registered.
 - Tests run the integration in Home Assistant's test harness; CI adds hassfest.
+- Cards: "All caught up" when nothing is due (was "Nothing due today"), configurable with `empty_text`.
 
 ## 1.2.0 — 2026-12-16
 
