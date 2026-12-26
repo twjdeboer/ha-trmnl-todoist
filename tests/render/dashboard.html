@@ -4,6 +4,20 @@
 <meta charset="utf-8">
 <title>TRMNL dashboard cards render harness</title>
 <style>html, body { margin: 0; background: #fff; width: 800px; height: 480px; overflow: hidden; }</style>
+<script>
+// Stand-in for Home Assistant's <ha-icon>: draws Material Design Icons paths (from @mdi/js 7.4.47).
+const MDI = {"mdi:sofa":"M12.5 7C12.5 5.89 13.39 5 14.5 5H18C19.1 5 20 5.9 20 7V9.16C18.84 9.57 18 10.67 18 11.97V14H12.5V7M6 11.96V14H11.5V7C11.5 5.89 10.61 5 9.5 5H6C4.9 5 4 5.9 4 7V9.15C5.16 9.56 6 10.67 6 11.96M20.66 10.03C19.68 10.19 19 11.12 19 12.12V15H5V12C5 10.9 4.11 10 3 10S1 10.9 1 12V17C1 18.1 1.9 19 3 19V21H5V19H19V21H21V19C22.1 19 23 18.1 23 17V12C23 10.79 21.91 9.82 20.66 10.03Z","mdi:stove":"M6,14H8L11,17H9L6,14M4,4H5V3A1,1 0 0,1 6,2H10A1,1 0 0,1 11,3V4H13V3A1,1 0 0,1 14,2H18A1,1 0 0,1 19,3V4H20A2,2 0 0,1 22,6V19A2,2 0 0,1 20,21V22H17V21H7V22H4V21A2,2 0 0,1 2,19V6A2,2 0 0,1 4,4M18,7A1,1 0 0,1 19,8A1,1 0 0,1 18,9A1,1 0 0,1 17,8A1,1 0 0,1 18,7M14,7A1,1 0 0,1 15,8A1,1 0 0,1 14,9A1,1 0 0,1 13,8A1,1 0 0,1 14,7M20,6H4V10H20V6M4,19H20V12H4V19M6,7A1,1 0 0,1 7,8A1,1 0 0,1 6,9A1,1 0 0,1 5,8A1,1 0 0,1 6,7M13,14H15L18,17H16L13,14Z","mdi:silverware-fork-knife":"M11,9H9V2H7V9H5V2H3V9C3,11.12 4.66,12.84 6.75,12.97V22H9.25V12.97C11.34,12.84 13,11.12 13,9V2H11V9M16,6V14H18.5V22H21V2C18.24,2 16,4.24 16,6Z","mdi:stairs":"M15,5V9H11V13H7V17H3V20H10V16H14V12H18V8H22V5H15Z","mdi:desk":"M3 6H21C21.55 6 22 6.45 22 7C22 7.55 21.55 8 21 8V19H19V17H15V19H13V8H5V19H3V8C2.45 8 2 7.55 2 7C2 6.45 2.45 6 3 6M16 10.5V11H18V10.5C18 10.22 17.78 10 17.5 10H16.5C16.22 10 16 10.22 16 10.5M16 14.5V15H18V14.5C18 14.22 17.78 14 17.5 14H16.5C16.22 14 16 14.22 16 14.5Z","mdi:bed":"M19,7H11V14H3V5H1V20H3V17H21V20H23V11A4,4 0 0,0 19,7M7,13A3,3 0 0,0 10,10A3,3 0 0,0 7,7A3,3 0 0,0 4,10A3,3 0 0,0 7,13Z","mdi:human-child":"M12,2A3,3 0 0,1 15,5A3,3 0 0,1 12,8A3,3 0 0,1 9,5A3,3 0 0,1 12,2M11,22H8V16H6V9H18V16H16V22H13V18H11V22Z","mdi:bed-empty":"M19,7H5V14H3V5H1V20H3V17H21V20H23V11A4,4 0 0,0 19,7","mdi:shower":"M21,14V15C21,16.91 19.93,18.57 18.35,19.41L19,22H17L16.5,20C16.33,20 16.17,20 16,20H8C7.83,20 7.67,20 7.5,20L7,22H5L5.65,19.41C4.07,18.57 3,16.91 3,15V14H2V12H20V5A1,1 0 0,0 19,4C18.5,4 18.12,4.34 18,4.79C18.63,5.33 19,6.13 19,7H13A3,3 0 0,1 16,4C16.06,4 16.11,4 16.17,4C16.58,2.84 17.69,2 19,2A3,3 0 0,1 22,5V14H21V14M19,14H5V15A3,3 0 0,0 8,18H16A3,3 0 0,0 19,15V14Z","mdi:home-roof":"M19 16H22L12 7L2 16H5L12 9.69L19 16M7 8.81V7H4V11.5L7 8.81Z","mdi:washing-machine":"M14.83,11.17C16.39,12.73 16.39,15.27 14.83,16.83C13.27,18.39 10.73,18.39 9.17,16.83L14.83,11.17M6,2H18A2,2 0 0,1 20,4V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2M7,4A1,1 0 0,0 6,5A1,1 0 0,0 7,6A1,1 0 0,0 8,5A1,1 0 0,0 7,4M10,4A1,1 0 0,0 9,5A1,1 0 0,0 10,6A1,1 0 0,0 11,5A1,1 0 0,0 10,4M12,8A6,6 0 0,0 6,14A6,6 0 0,0 12,20A6,6 0 0,0 18,14A6,6 0 0,0 12,8Z","mdi:garage":"M19,20H17V11H7V20H5V9L12,5L19,9V20M8,12H16V14H8V12M8,15H16V17H8V15M16,18V20H8V18H16Z","mdi:flower-tulip":"M3,13A9,9 0 0,0 12,22A9,9 0 0,0 3,13M12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,22M18,3V8A6,6 0 0,1 12,14A6,6 0 0,1 6,8V3C6.74,3 7.47,3.12 8.16,3.39C8.71,3.62 9.2,3.96 9.61,4.39L12,2L14.39,4.39C14.8,3.96 15.29,3.62 15.84,3.39C16.53,3.12 17.26,3 18,3Z","mdi:fire":"M17.66 11.2C17.43 10.9 17.15 10.64 16.89 10.38C16.22 9.78 15.46 9.35 14.82 8.72C13.33 7.26 13 4.85 13.95 3C13 3.23 12.17 3.75 11.46 4.32C8.87 6.4 7.85 10.07 9.07 13.22C9.11 13.32 9.15 13.42 9.15 13.55C9.15 13.77 9 13.97 8.8 14.05C8.57 14.15 8.33 14.09 8.14 13.93C8.08 13.88 8.04 13.83 8 13.76C6.87 12.33 6.69 10.28 7.45 8.64C5.78 10 4.87 12.3 5 14.47C5.06 14.97 5.12 15.47 5.29 15.97C5.43 16.57 5.7 17.17 6 17.7C7.08 19.43 8.95 20.67 10.96 20.92C13.1 21.19 15.39 20.8 17.03 19.32C18.86 17.66 19.5 15 18.56 12.72L18.43 12.46C18.22 12 17.66 11.2 17.66 11.2M14.5 17.5C14.22 17.74 13.76 18 13.4 18.1C12.28 18.5 11.16 17.94 10.5 17.28C11.69 17 12.4 16.12 12.61 15.23C12.78 14.43 12.46 13.77 12.33 13C12.21 12.26 12.23 11.63 12.5 10.94C12.69 11.32 12.89 11.7 13.13 12C13.9 13 15.11 13.44 15.37 14.8C15.41 14.94 15.43 15.08 15.43 15.23C15.46 16.05 15.1 16.95 14.5 17.5H14.5Z","mdi:server":"M4,1H20A1,1 0 0,1 21,2V6A1,1 0 0,1 20,7H4A1,1 0 0,1 3,6V2A1,1 0 0,1 4,1M4,9H20A1,1 0 0,1 21,10V14A1,1 0 0,1 20,15H4A1,1 0 0,1 3,14V10A1,1 0 0,1 4,9M4,17H20A1,1 0 0,1 21,18V22A1,1 0 0,1 20,23H4A1,1 0 0,1 3,22V18A1,1 0 0,1 4,17M9,5H10V3H9V5M9,13H10V11H9V13M9,21H10V19H9V21M5,3V5H7V3H5M5,11V13H7V11H5M5,19V21H7V19H5Z","mdi:meter-electric":"M12 2C7.04 2 3 6.04 3 11C3 14.91 5.5 18.24 9 19.47V22H11V19.94C11.33 20 11.66 20 12 20S12.67 20 13 19.94V22H15V19.47C18.5 18.23 21 14.9 21 11C21 6.04 16.96 2 12 2M14.25 14L11.25 17L9.75 15.5L11 14.25L9.75 13L12.75 10L14.25 11.5L13 12.75L14.25 14M16 9H8V7H16V9Z"};
+customElements.define("ha-icon", class extends HTMLElement {
+  static observedAttributes = ["icon"];
+  connectedCallback() { this.draw(); }
+  attributeChangedCallback() { this.draw(); }
+  draw() {
+    const size = this.style.getPropertyValue("--mdc-icon-size") || "24px";
+    const path = MDI[this.getAttribute("icon")] || "";
+    this.innerHTML = `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="display:block"><path fill="currentColor" d="${path}"/></svg>`;
+  }
+});
+</script>
 <script src="../../custom_components/trmnl_todoist/frontend/trmnl-todoist-card.js"></script>
 </head>
 <body>
@@ -11,36 +25,44 @@
 // Mock Home Assistant for the dashboard cards. The page clock is fixed by render.py
 // at 2026-12-18 08:40 Europe/Amsterdam (07:40 UTC) and the browser runs in UTC.
 // Query string:
-//   ?parcels=some|none|many   ?climate=full|nosensors   ?agenda=full|empty|fail
+//   ?parcels=some|none|many   ?climate=full|nosensors   ?agenda=full|sparse|empty|fail
 //   &cfg=<url-encoded JSON card config>  (default: the three-column dashboard)
 const params = new URLSearchParams(location.search);
 
-// ---- climate: 13 rooms, 2 technical rooms to exclude ----
+// ---- climate: 13 rooms, plus 3 on the "Technical Rooms" floor and 1 by name to exclude ----
+// [area id, name, temperatures, humidity, co2, icon, floor]
 const rooms = [
-  ["living_room", "Living room", [21.2, 21.6], 48, 720],
-  ["kitchen", "Kitchen", [20.4], 55, null],
-  ["dining_room", "Dining room", [20.9], 50, null],
-  ["hallway", "Hallway", [18.1], 52, null],
-  ["office", "Office", [21.8], 41, 1000],
-  ["bedroom", "Bedroom", [18.6], 58, 1240],
-  ["kids_room", "Kids room", [19.4], 54, 860],
-  ["guest_room", "Guest room", [17.2], 49, null],
-  ["bathroom", "Bathroom", [22.5], 71, null],
-  ["attic", "Attic", ["unavailable"], 60, null],
-  ["laundry", "Laundry room", [19.0], 66, null],
-  ["garage", "Garage", [9.6], 74, null],
-  ["conservatory", "Conservatory with a very long name", [15.3], 63, 540],
-  ["meterkast", "Meterkast", [24.1], 35, null],
-  ["technical", "Technical room", [26.0], 30, null],
+  ["living_room", "Living room", [21.2, 21.6], 48, 720, "mdi:sofa", "ground"],
+  ["kitchen", "Kitchen", [20.4], 55, null, "mdi:stove", "ground"],
+  ["dining_room", "Dining room", [20.9], 50, null, "mdi:silverware-fork-knife", "ground"],
+  ["hallway", "Hallway", [18.1], 52, null, "mdi:stairs", "ground"],
+  ["office", "Office", [21.8], 41, 1000, "mdi:desk", "first"],
+  ["bedroom", "Bedroom", [18.6], 58, 1240, "mdi:bed", "first"],
+  ["kids_room", "Kids room", [19.4], 54, 860, "mdi:human-child", "first"],
+  ["guest_room", "Guest room", [17.2], 49, null, "mdi:bed-empty", "first"],
+  ["bathroom", "Bathroom", [22.5], 71, null, "mdi:shower", "first"],
+  ["attic", "Attic", ["unavailable"], 60, null, "mdi:home-roof", "first"],
+  ["laundry", "Laundry room", [19.0], 66, null, "mdi:washing-machine", "ground"],
+  ["garage", "Garage", [9.6], 74, null, "mdi:garage", null],
+  ["conservatory", "Conservatory with a very long name", [15.3], 63, 540, null, "ground"],
+  ["meterkast", "Meterkast", [24.1], 35, null, "mdi:meter-electric", "technical"],
+  ["home_lab", "Home Lab", [27.5], 30, null, "mdi:server", "technical"],
+  ["boiler_room", "Boiler room", [26.0], 30, null, null, "technical"],
+  ["shed", "Shed", [8.0], 80, null, null, null],
 ];
+const floors = {
+  ground: { floor_id: "ground", name: "Ground Floor" },
+  first: { floor_id: "first", name: "First Floor" },
+  technical: { floor_id: "technical", name: "Technical Rooms" },
+};
 const areas = {}, devices = {}, entities = {}, states = {};
 const sensor = (eid, dc, value, unit, extra = {}) => {
   states[eid] = { entity_id: eid, state: String(value), attributes: { device_class: dc, unit_of_measurement: unit } };
   entities[eid] = { entity_id: eid, platform: "mqtt", ...extra };
 };
 if (params.get("climate") !== "nosensors") {
-  rooms.forEach(([id, name, temps, hum, co2], i) => {
-    areas[id] = { area_id: id, name };
+  rooms.forEach(([id, name, temps, hum, co2, icon, floor], i) => {
+    areas[id] = { area_id: id, name, icon, floor_id: floor, temperature_entity_id: null, humidity_entity_id: null };
     // Half the rooms have their sensors on a device in the area, half on the entity itself.
     const viaDevice = i % 2 === 0;
     const dev = `dev_${id}`;
@@ -53,6 +75,22 @@ if (params.get("climate") !== "nosensors") {
   // Must be ignored: a diagnostic sensor and a hidden one, both in the kitchen.
   sensor("sensor.kitchen_plug_device_temperature", "temperature", 45, "°C", { area_id: "kitchen", entity_category: "diagnostic" });
   sensor("sensor.kitchen_hidden_temperature", "temperature", 99, "°C", { area_id: "kitchen", hidden: true });
+  // The oven also reports a temperature; the kitchen's settings select the air sensor instead.
+  sensor("sensor.oven_temperature", "temperature", 180, "°C", { area_id: "kitchen" });
+  areas.kitchen.temperature_entity_id = "sensor.kitchen_temperature_0";
+  areas.kitchen.humidity_entity_id = "sensor.kitchen_humidity";
+  // Heating: setpoints (input_number.temp_<room>_target) and radiator thermostats.
+  const setpoint = (room, value) => { states[`input_number.temp_${room}_target`] = { state: String(value), attributes: {} }; };
+  setpoint("living_room", 21.0);   // 21.4 average: not heating
+  setpoint("bedroom", 19.0);       // 18.6: heating
+  setpoint("guest_room", 15.0);    // 17.2: not heating
+  setpoint("bathroom", 22.0);      // 22.5: not heating by setpoint, but its thermostat is heating
+  const thermostat = (eid, area, action) => {
+    states[eid] = { state: "heat", attributes: { hvac_action: action, current_temperature: 20, temperature: 21 } };
+    entities[eid] = { entity_id: eid, platform: "zha", area_id: area };
+  };
+  thermostat("climate.bathroom_radiator", "bathroom", "heating");
+  thermostat("climate.office_radiator", "office", "idle");
 }
 
 // ---- calendars: times in UTC; Amsterdam is UTC+1 ----
@@ -88,6 +126,7 @@ async function callApi(method, path) {
   if (method !== "GET" || !m) throw new Error(`unexpected ${method} ${path}`);
   if (agendaMode === "fail") throw new Error("calendar down");
   if (agendaMode === "empty") return [];
+  if (agendaMode === "sparse") return (calendars[m[1]] || []).filter((ev) => ev.summary === "Dinner at Anna's");
   const [start, end] = [new Date(decodeURIComponent(m[2])), new Date(decodeURIComponent(m[3]))];
   // Like Home Assistant: events overlapping [start, end).
   return (calendars[m[1]] || []).filter((ev) => {
@@ -128,13 +167,13 @@ const today = ["Call garage", "Standup notes", "Cover the raised beds", "Take ou
   "Book train tickets", "Call the bank", "Charge the drill"].map((s) => todo(s, false));
 states["sensor.todoist_due"] = { state: "21", attributes: { overdue, today, overdue_count: 3, today_count: 18 } };
 
-const hass = { states, areas, devices, entities, callApi, config: { time_zone: "Europe/Amsterdam" } };
+const hass = { states, areas, floors, devices, entities, callApi, config: { time_zone: "Europe/Amsterdam" } };
 const dashboard = {
   type: "custom:trmnl-columns-card",
   columns: [
-    { cards: [{ type: "custom:trmnl-climate-card", exclude_areas: ["meterkast", "Technical room"] }] },
+    { width: 1.15, cards: [{ type: "custom:trmnl-climate-card", exclude_floors: ["Technical Rooms"], exclude_areas: ["shed"] }] },
     { cards: [{ type: "custom:trmnl-agenda-card" }, { type: "custom:trmnl-parcels-card" }] },
-    { cards: [{ type: "custom:trmnl-todoist-mini-card", entity: "sensor.todoist_due" }] },
+    { width: 0.85, cards: [{ type: "custom:trmnl-todoist-mini-card", entity: "sensor.todoist_due" }] },
   ],
 };
 const cfg = params.get("cfg") ? JSON.parse(params.get("cfg")) : dashboard;

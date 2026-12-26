@@ -45,7 +45,7 @@ SHOTS = {
 }
 
 
-CLIMATE = {"type": "custom:trmnl-climate-card", "exclude_areas": ["meterkast", "Technical room"]}
+CLIMATE = {"type": "custom:trmnl-climate-card", "exclude_floors": ["technical"], "exclude_areas": ["Shed"]}
 AGENDA = {"type": "custom:trmnl-agenda-card"}
 PARCELS = {"type": "custom:trmnl-parcels-card"}
 
@@ -62,6 +62,9 @@ DASH_SHOTS = {
     "climate_no_sensors": ({"climate": "nosensors", "cfg": CLIMATE}, 266, 240),
     "agenda_short": ({"cfg": AGENDA}, 266, 200),
     "agenda_listed": ({"cfg": {**AGENDA, "entities": ["calendar.work"], "days": 1}}, 266, 240),
+    "agenda_sparse": ({"agenda": "sparse", "cfg": AGENDA}, 266, 240),
+    "agenda_none": ({"agenda": "empty", "cfg": AGENDA}, 266, 240),
+    "climate_no_icons": ({"cfg": {**CLIMATE, "show_icons": False}}, 266, 480),
     "parcels_alone": ({"parcels": "many", "cfg": PARCELS}, 266, None),
 }
 DASH_TIME = "2026-12-18T07:40:00Z"

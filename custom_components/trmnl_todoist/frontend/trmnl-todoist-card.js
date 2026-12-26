@@ -1,5 +1,5 @@
 /*
- * trmnl-todoist-card  v2.1.0
+ * trmnl-todoist-card  v2.2.0
  * Todoist tasks due today + overdue, for 1-bit e-ink (TRMNL OG, 800x480).
  * Two cards: trmnl-todoist-card (full screen, below) and trmnl-todoist-mini-card
  * (part of a screen, further down this file).
@@ -678,7 +678,8 @@ const COLUMNS_TAG = "trmnl-columns-card";
 
 const COLUMNS_STYLE = `
   :host { display: block; }
-  .cols { display: flex; background: #fff; overflow: hidden; height: var(--h); }
+  .cols { display: flex; background: #fff; overflow: hidden; height: var(--h);
+          box-sizing: border-box; padding-top: var(--pad); }
   .col { flex: var(--w) 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
   .col + .col { border-left: var(--line) solid #000; }
   .cell { flex: none; min-height: 0; }
@@ -696,7 +697,7 @@ class TrmnlColumnsCard extends HTMLElement {
         throw new Error("each column needs cards: [...]");
       }
     }
-    this._config = { height: 480, line: 2, ...config };
+    this._config = { height: 480, line: 2, padding_top: 6, ...config };
     if (!this.shadowRoot) {
       const root = this.attachShadow({ mode: "open" });
       const style = document.createElement("style");
@@ -712,6 +713,7 @@ class TrmnlColumnsCard extends HTMLElement {
     const h = c.height === "auto" ? "100%" : `${Number(c.height) || 480}px`;
     this._root.style.setProperty("--h", h);
     this._root.style.setProperty("--line", `${Math.max(Number(c.line) || 0, 0)}px`);
+    this._root.style.setProperty("--pad", `${Math.max(Number(c.padding_top) || 0, 0)}px`);
     this._children = [];
     const cols = c.columns.map((col) => {
       const colEl = el("div", "col");
@@ -783,24 +785,48 @@ class TrmnlColumnsCard extends HTMLElement {
 
 /* --------------------------------------------------------------------------
  * trmnl-climate-card: temperature, humidity and CO2 per room. Rooms are Home
- * Assistant areas; sensors are found by device class on the area or on a
- * device in it. Several sensors of one kind in a room are averaged. CO2 at or
- * above co2_threshold is shown white on black.
+ * Assistant areas, with their icons. Temperature and humidity come from the
+ * sensors selected in each area's settings; without a selection, from the
+ * sensors of that kind in the area or on a device in it (averaged). CO2 at or
+ * above co2_threshold is shown white on black. A flame marks rooms that are
+ * heating: below their setpoint, or with a heating device that is on.
  * ------------------------------------------------------------------------ */
 const CLIMATE_TAG = "trmnl-climate-card";
 const CLIMATE_KINDS = { temperature: "t", humidity: "h", carbon_dioxide: "c" };
 
+/** Entity-id style slug of a name: "Guest room" -> "guest_room". */
+function slugify(name) {
+  return String(name).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+
+/** Home Assistant's icon element; black, sized in px. */
+function haIcon(icon, size) {
+  const i = document.createElement("ha-icon");
+  i.icon = icon;
+  i.setAttribute("icon", icon);
+  i.style.setProperty("--mdc-icon-size", `${size}px`);
+  return i;
+}
+
 class TrmnlClimateCard extends TrmnlTile {
-  static defaults = { title: "Climate", co2_threshold: 1000, exclude_areas: [], exclude_entities: [] };
+  static defaults = {
+    title: "Climate", co2_threshold: 1000, exclude_areas: [], exclude_floors: [], exclude_entities: [],
+    show_icons: true, setpoint_entity: "input_number.temp_{area}_target", heating_entities: [],
+  };
 
   // Rows and the header share one grid in px, so the labels sit over their values.
   static extraStyle = `
     li, header.grid {
-      display: grid; grid-template-columns: minmax(0, 1fr) var(--tw) var(--hw) var(--cw); column-gap: 8px;
+      display: grid; grid-template-columns: minmax(0, 1fr) var(--fw) var(--tw) var(--hw) var(--cw); column-gap: 6px;
     }
     header.grid .lbl { font-size: .62em; font-weight: 800; letter-spacing: .04em; text-align: right; }
     li.rest { display: flex; }
     .v.c { justify-self: end; }
+    .room { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .ico { flex: none; width: var(--is); height: var(--is); display: flex; align-items: center; justify-content: center; }
+    ha-icon { color: #000; --icon-primary-color: #000; display: flex; }
+    .heat { display: flex; justify-content: center; }
   `;
 
   static getStubConfig() {
@@ -808,8 +834,12 @@ class TrmnlClimateCard extends TrmnlTile {
   }
 
   _validate(config) {
-    for (const key of ["areas", "exclude_areas", "exclude_entities"]) {
+    for (const key of ["areas", "exclude_areas", "exclude_floors", "exclude_entities", "heating_entities"]) {
       if (config[key] !== undefined && !Array.isArray(config[key])) throw new Error(`${key} must be a list`);
+    }
+    if (config.setpoint_entity !== undefined && config.setpoint_entity !== null
+      && typeof config.setpoint_entity !== "string") {
+      throw new Error("setpoint_entity must be an entity id pattern, e.g. input_number.temp_{area}_target");
     }
   }
 
@@ -817,28 +847,61 @@ class TrmnlClimateCard extends TrmnlTile {
     this._roomsFor = null;
   }
 
-  /** Rooms and their sensor entity ids; recomputed when the registries change. */
+  /** Rooms and their entity ids; recomputed when the registries change. */
   _rooms(hass) {
-    const key = [hass.areas, hass.devices, hass.entities];
+    const key = [hass.areas, hass.devices, hass.entities, hass.floors];
     if (this._roomsFor && this._roomsFor.every((x, i) => x === key[i])) return this._roomsCache;
     const c = this._config;
     const norm = (s) => String(s).trim().toLowerCase();
     const areas = hass.areas || {};
-    const excluded = new Set(c.exclude_areas.map(norm));
+    const floors = hass.floors || {};
+    const excludedAreas = new Set(c.exclude_areas.map(norm));
+    const excludedFloors = new Set(c.exclude_floors.map(norm));
     const skipEntity = new Set(c.exclude_entities);
-    const byArea = new Map();
+    const extraHeaters = new Set(c.heating_entities);
+    const found = new Map(); // area id -> { t, h, c, heaters }
+    const slot = (areaId) => {
+      if (!found.has(areaId)) found.set(areaId, { t: [], h: [], c: [], heaters: [] });
+      return found.get(areaId);
+    };
     for (const [eid, e] of Object.entries(hass.entities || {})) {
-      if (!eid.startsWith("sensor.") || e.hidden || e.entity_category || skipEntity.has(eid)) continue;
+      if (skipEntity.has(eid)) continue;
       const areaId = e.area_id || hass.devices?.[e.device_id]?.area_id;
+      if (!areaId) continue;
+      if (extraHeaters.has(eid) || (eid.startsWith("climate.") && !e.hidden)) {
+        slot(areaId).heaters.push(eid);
+        continue;
+      }
+      if (!eid.startsWith("sensor.") || e.hidden || e.entity_category) continue;
       const kind = CLIMATE_KINDS[hass.states[eid]?.attributes?.device_class];
-      if (!areaId || !kind) continue;
-      if (!byArea.has(areaId)) byArea.set(areaId, { t: [], h: [], c: [] });
-      byArea.get(areaId)[kind].push(eid);
+      if (kind) slot(areaId)[kind].push(eid);
     }
-    let rooms = [...byArea.entries()]
-      .filter(([id]) => areas[id])
-      .map(([id, sensors]) => ({ id, name: areas[id].name || id, ...sensors }))
-      .filter((r) => !excluded.has(norm(r.id)) && !excluded.has(norm(r.name)));
+    const chosen = (eid) => (eid && !skipEntity.has(eid) ? [eid] : null);
+    let rooms = Object.values(areas)
+      .filter((a) => {
+        if (excludedAreas.has(norm(a.area_id)) || excludedAreas.has(norm(a.name || ""))) return false;
+        const floor = a.floor_id ? floors[a.floor_id] : null;
+        return !(a.floor_id && (excludedFloors.has(norm(a.floor_id)) || excludedFloors.has(norm(floor?.name || ""))));
+      })
+      .map((a) => {
+        const f = found.get(a.area_id) || { t: [], h: [], c: [], heaters: [] };
+        const pattern = c.setpoint_entity;
+        const setpoints = pattern
+          ? [...new Set([a.area_id, slugify(a.name || "")].map((id) => pattern.replaceAll("{area}", id)))]
+          : [];
+        return {
+          id: a.area_id,
+          name: a.name || a.area_id,
+          icon: a.icon || null,
+          // The sensors selected in the area's settings win, as on Home Assistant's own area cards.
+          t: chosen(a.temperature_entity_id) || f.t,
+          h: chosen(a.humidity_entity_id) || f.h,
+          c: f.c,
+          heaters: f.heaters,
+          setpoints,
+        };
+      })
+      .filter((r) => r.t.length || r.h.length || r.c.length);
     if (c.areas) {
       const order = c.areas.map(norm);
       const pos = (r) => {
@@ -856,7 +919,10 @@ class TrmnlClimateCard extends TrmnlTile {
 
   _signature(hass) {
     const rooms = this._rooms(hass);
-    return [...rooms.flatMap((r) => [...r.t, ...r.h, ...r.c].map((eid) => hass.states[eid])), ...this._roomsFor];
+    return [
+      ...rooms.flatMap((r) => [...r.t, ...r.h, ...r.c, ...r.heaters, ...r.setpoints].map((eid) => hass.states[eid])),
+      ...this._roomsFor,
+    ];
   }
 
   _avg(eids) {
@@ -864,19 +930,42 @@ class TrmnlClimateCard extends TrmnlTile {
     return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
   }
 
+  /** Below the room's setpoint, or a heating device in it is heating. */
+  _heating(room, temp) {
+    const states = this._hass.states;
+    const setpoint = room.setpoints.map((eid) => parseFloat(states[eid]?.state)).find(Number.isFinite);
+    if (setpoint !== undefined && temp !== null && temp < setpoint) return true;
+    return room.heaters.some((eid) => {
+      const st = states[eid];
+      if (!st) return false;
+      if (eid.startsWith("climate.")) {
+        const a = st.attributes || {};
+        if (a.hvac_action) return a.hvac_action === "heating";
+        return st.state === "heat" && Number(a.current_temperature) < Number(a.temperature);
+      }
+      return ["on", "heat", "heating"].includes(st.state);
+    });
+  }
+
   _render() {
     const c = this._config;
     const rooms = this._rooms(this._hass);
     const { wrap, rows, fs } = this._frame(undefined, rooms.length);
     const hasCo2 = rooms.some((r) => r.c.length);
+    const icons = c.show_icons && rooms.some((r) => r.icon);
+    const iconSize = Math.round(fs * 1.15);
+    const heating = rooms.map((r) => this._heating(r, this._avg(r.t)));
+    const flameSize = Math.round(fs * 0.95);
+    wrap.style.setProperty("--fw", heating.some(Boolean) ? `${flameSize}px` : "0px");
     wrap.style.setProperty("--tw", `${Math.round(fs * 2.8)}px`);
     wrap.style.setProperty("--hw", `${Math.round(fs * 1.6)}px`);
-    wrap.style.setProperty("--cw", hasCo2 ? `${Math.round(fs * 3.0)}px` : "0px");
+    wrap.style.setProperty("--cw", hasCo2 ? `${Math.round(fs * 2.8)}px` : "0px");
+    wrap.style.setProperty("--is", `${iconSize}px`);
     if (c.show_header) {
       const unit = rooms.flatMap((r) => r.t).map((eid) => this._hass.states[eid]?.attributes?.unit_of_measurement)
         .find(Boolean) || "°C";
       const h = el("header", "grid");
-      h.append(el("h1", null, c.title), el("span", "lbl", unit), el("span", "lbl", "%"),
+      h.append(el("h1", null, c.title), el("span"), el("span", "lbl", unit), el("span", "lbl", "%"),
         el("span", "lbl", hasCo2 ? "CO₂" : ""));
       wrap.append(h);
     }
@@ -886,21 +975,31 @@ class TrmnlClimateCard extends TrmnlTile {
     }
     const ul = el("ul");
     const full = rooms.length <= rows ? rooms.length : rows - 1;
-    for (const r of rooms.slice(0, full)) {
+    rooms.slice(0, full).forEach((r, i) => {
       const t = this._avg(r.t);
       const h = this._avg(r.h);
       const co2 = this._avg(r.c);
       const li = el("li");
+      const room = el("span", "room");
+      if (icons) {
+        const box = el("span", "ico");
+        if (r.icon) box.append(haIcon(r.icon, iconSize));
+        room.append(box);
+      }
+      room.append(el("span", "t", r.name));
+      const heat = el("span", "heat");
+      if (heating[i]) heat.append(haIcon("mdi:fire", flameSize));
       const co2El = el("span", "v c", co2 === null ? "" : String(Math.round(co2)));
       if (co2 !== null && co2 >= Number(c.co2_threshold)) co2El.classList.add("inv");
       li.append(
-        el("span", "t", r.name),
+        room,
+        heat,
         el("span", "v", t === null ? (r.t.length ? "–" : "") : `${t.toFixed(1)}°`),
         el("span", "v", h === null ? (r.h.length ? "–" : "") : String(Math.round(h))),
         co2El,
       );
       ul.append(li);
-    }
+    });
     if (full < rooms.length) ul.append(this._restRow(rooms.length - full, rooms.slice(full).map((r) => r.name)));
     wrap.append(ul);
   }
@@ -908,14 +1007,16 @@ class TrmnlClimateCard extends TrmnlTile {
 
 /* --------------------------------------------------------------------------
  * trmnl-agenda-card: calendar events from now until the end of `days` days,
- * grouped by day. Events that have ended drop off. Without `entities`, all
+ * under a header for each day; a day without events says so. Events that have
+ * ended drop off. Without `entities`, all
  * calendars except Todoist's (its tasks are on the todo cards already).
  * ------------------------------------------------------------------------ */
 const AGENDA_TAG = "trmnl-agenda-card";
 
 class TrmnlAgendaCard extends TrmnlTile {
   static defaults = {
-    title: "Agenda", days: 3, refresh_interval: 300, empty_text: "Nothing planned", exclude_entities: [],
+    title: "Agenda", days: 3, refresh_interval: 300, exclude_entities: [],
+    done_text: "All done for today", empty_text: "Nothing planned",
   };
 
   static extraStyle = `
@@ -925,6 +1026,7 @@ class TrmnlAgendaCard extends TrmnlTile {
     .when { flex: none; width: calc(var(--fs) * 2.9); font-size: .85em; font-weight: 800;
             font-variant-numeric: tabular-nums; }
     .when.small { font-size: .6em; letter-spacing: .02em; white-space: nowrap; }
+    li.none .t { font-weight: 500; font-style: italic; }
   `;
 
   static getStubConfig() {
@@ -1040,7 +1142,7 @@ class TrmnlAgendaCard extends TrmnlTile {
     }
     out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : Number(b.allDay) - Number(a.allDay)
       || (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0)));
-    return { items: out, today };
+    return { items: out, today, lastDay };
   }
 
   _render() {
@@ -1052,25 +1154,22 @@ class TrmnlAgendaCard extends TrmnlTile {
       wrap.append(el("div", "msg", "Calendar unavailable"));
       return;
     }
-    const { items, today } = this._upcoming();
-    if (!items.length) {
-      wrap.append(el("div", "msg", c.empty_text));
-      return;
-    }
-    // Lay out day headers and events within the rows; the last row may summarise the rest.
+    const { items, today, lastDay } = this._upcoming();
+    // Every day gets a header; a day without events gets one line saying so.
     const lines = [];
-    let day = null;
-    for (const it of items) {
-      if (it.day !== day) {
-        lines.push({ head: dayLabel(it.day, today) });
-        day = it.day;
-      }
-      lines.push({ ev: it });
+    for (let day = today; day <= lastDay; day = addDays(day, 1)) {
+      lines.push({ head: dayLabel(day, today) });
+      const events = items.filter((it) => it.day === day);
+      if (!events.length) lines.push({ none: day === today ? c.done_text : c.empty_text });
+      for (const ev of events) lines.push({ ev });
     }
+    // Too many lines: the last row summarises the events that did not fit.
     let shown = lines;
     if (lines.length > rows) {
-      shown = lines.slice(0, rows - 1);
-      while (shown.length && shown[shown.length - 1].head) shown.pop(); // no header without events
+      const fits = lines.slice(0, rows);
+      const hidden = items.length - fits.filter((l) => l.ev).length;
+      shown = hidden > 0 ? lines.slice(0, rows - 1) : fits;
+      while (shown.length && shown[shown.length - 1].head) shown.pop(); // no header without its lines
     }
     const shownEvents = shown.filter((l) => l.ev).length;
     const ul = el("ul");
@@ -1079,8 +1178,9 @@ class TrmnlAgendaCard extends TrmnlTile {
         ul.append(el("li", "day", l.head));
         continue;
       }
-      const li = el("li");
-      li.append(el("span", l.ev.allDay ? "when small" : "when", l.ev.when), el("span", "t", l.ev.summary));
+      const li = el("li", l.none ? "none" : null);
+      if (l.none) li.append(el("span", "when"), el("span", "t", l.none));
+      else li.append(el("span", l.ev.allDay ? "when small" : "when", l.ev.when), el("span", "t", l.ev.summary));
       ul.append(li);
     }
     if (shownEvents < items.length) {

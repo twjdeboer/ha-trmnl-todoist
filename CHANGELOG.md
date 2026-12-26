@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.0 — Unreleased
+
+- Climate card: temperature and humidity come from the sensors selected in each area's settings, as on Home Assistant's area cards (before: every sensor in the area, averaged, so an oven could count). Rooms without a selection work as before.
+- Climate card: area icons before the room names (`show_icons`).
+- Climate card: a flame marks rooms that are heating: below their setpoint (`input_number.temp_<room>_target`, `setpoint_entity`), or with a thermostat that is heating. More heaters with `heating_entities`.
+- Climate card: `exclude_floors` leaves out every area on a floor, such as technical rooms.
+- Agenda card: every day shows, also without events: *All done for today* under Today (`done_text`), *Nothing planned* under later days (`empty_text`).
+- Columns card: 6px of white space above the columns (`padding_top`), so the headers sit clear of the screen's edge.
+- Example overview: climate column a little wider, Todo column a little narrower.
+
 ## 2.1.0 — Unreleased
 
 Cards for a three-column overview screen; see *Overview dashboard* in the README and `dashboards/trmnl-overview.yaml`.
