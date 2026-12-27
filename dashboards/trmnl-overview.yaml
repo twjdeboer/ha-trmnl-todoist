@@ -10,13 +10,18 @@ views:
     cards:
       - type: custom:trmnl-columns-card
         height: 480        # the TRMNL OG screen
+        # padding_top: 6     # px of white space above the columns
         columns:
-          # Left: temperature, humidity and CO2 for every area with sensors.
-          - cards:
+          # Left: temperature, humidity and CO2 per room, from the sensors selected in
+          # each area's settings. A flame marks rooms below their setpoint
+          # (input_number.temp_<room>_target) or with a thermostat that is heating.
+          - width: 1.15      # a little wider than the others, for icon, name and values
+            cards:
               - type: custom:trmnl-climate-card
+                exclude_floors:      # floor names or IDs
+                  - Technical Rooms
                 exclude_areas:       # area names or IDs
-                  - Meterkast
-                  - Technical room
+                  - Home Lab
                 # co2_threshold: 1000  # ppm; at or above it the value is white on black
           # Middle: upcoming events, and parcels below them while there are any.
           - cards:
@@ -29,6 +34,7 @@ views:
                 # entity: sensor.parcel_tracker_active_parcels
                 # max_items: 5
           # Right: tasks due today and overdue.
-          - cards:
+          - width: 0.85
+            cards:
               - type: custom:trmnl-todoist-mini-card
                 entity: sensor.todoist_due

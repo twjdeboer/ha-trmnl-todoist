@@ -172,26 +172,38 @@ columns:
 | `columns[].width` | `1` | Relative width: `2` is twice as wide as a column with `1`. |
 | `height` | `480` | Height in px, or `auto` to fill the slot. |
 | `line` | `2` | Width in px of the rule between columns; `0` for none. |
+| `padding_top` | `6` | White space in px above the columns, so the headers sit clear of the screen's edge. |
 
 Cards of any type work in a column. The cards in this repository fit their rows to the space they get.
 
 ### Climate card
 
-Temperature, humidity and CO₂ for each room. Rooms are Home Assistant areas: the card finds every temperature, humidity and CO₂ sensor (by device class) assigned to an area, directly or through its device. If a room has two sensors of one kind, the card shows their average. Hidden sensors and diagnostic or configuration sensors are skipped. The CO₂ column only appears when at least one room has a CO₂ sensor.
+Temperature, humidity and CO₂ for each room, with the room's icon. Rooms are Home Assistant areas, with the icons set in their settings.
+
+- **Temperature and humidity** come from the sensors selected in each area's settings (Settings → Areas → the area → ⚙), the same ones Home Assistant shows on its area cards. Without a selection, the card uses the sensors of that kind in the area, directly or through a device, and averages them if there are several.
+- **CO₂** comes from the CO₂ sensors in the area. The column only appears when at least one room has one.
+- **A flame** marks a room that is heating: its temperature is below its setpoint (`input_number.temp_<room>_target`, the room as in its area ID or name, e.g. `input_number.temp_living_room_target`), or a thermostat in the room reports that it is heating.
+
+Hidden sensors and diagnostic or configuration sensors are skipped. A room shows when it has at least one sensor.
 
 ```yaml
 type: custom:trmnl-climate-card
+exclude_floors:
+  - Technical Rooms
 exclude_areas:
-  - Meterkast
-  - Technical room
+  - Home Lab
 ```
 
 | Option | Default | Description |
 | --- | --- | --- |
+| `exclude_floors` | `[]` | Floors whose areas to leave out, by name or floor ID (not case-sensitive). |
 | `exclude_areas` | `[]` | Areas to leave out, by name or area ID (not case-sensitive). |
 | `areas` | all | Show only these areas, in this order, by name or area ID. |
-| `exclude_entities` | `[]` | Sensors to ignore, by entity ID. |
+| `exclude_entities` | `[]` | Sensors to ignore, by entity ID; also when selected in an area's settings. |
 | `co2_threshold` | `1000` | ppm. At or above it, the value is shown white on black. |
+| `show_icons` | `true` | Area icons before the names. |
+| `setpoint_entity` | `input_number.temp_{area}_target` | Each room's setpoint; `{area}` is the area ID, or else the area name as an ID (`Guest room` → `guest_room`). Set to `null` to use thermostats only. |
+| `heating_entities` | `[]` | More heaters, such as a `switch` for an electric heater, by entity ID. They count as heating while `on`, in the room they are assigned to. Thermostats (`climate` entities) in a room count without being listed. |
 | `title` | `Climate` | Header text. |
 | `show_header` | `true` | Hide the header with `false`. |
 | `font_size` | `16` | Base size in px. |
@@ -201,7 +213,7 @@ Rooms are sorted by name, unless `areas` sets the order. A dash means the sensor
 
 ### Agenda card
 
-Upcoming events from your calendars, grouped under day headers: today, tomorrow, then the date. Finished events drop off. An event that is under way shows `now`; all-day events come first in their day. Times are in Home Assistant's time zone.
+Upcoming events from your calendars, under a header for each day: today, tomorrow, then the date. A day without events says so: *All done for today* for today, *Nothing planned* for the days after. Finished events drop off. An event that is under way shows `now`; all-day events come first in their day. Times are in Home Assistant's time zone.
 
 ```yaml
 type: custom:trmnl-agenda-card
@@ -216,7 +228,8 @@ entities:
 | `exclude_entities` | `[]` | Calendars to leave out when `entities` is not set. |
 | `days` | `3` | Days to show, starting today. |
 | `refresh_interval` | `300` | Seconds between calendar fetches (at least 60). The list itself updates every minute. |
-| `empty_text` | `Nothing planned` | Shown when there are no events. |
+| `done_text` | `All done for today` | Shown under Today when no events are left today. |
+| `empty_text` | `Nothing planned` | Shown under a later day without events. |
 | `title` | `Agenda` | Header text. |
 | `show_header` | `true` | Hide the header with `false`. |
 | `font_size` | `16` | Base size in px. |
